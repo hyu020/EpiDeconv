@@ -1,0 +1,211 @@
+#' Deconvolve methylation samples
+#' @param input Methylation input or beta matrix.
+#' @param reference MethReference object or an adapter-specific reference.
+#' @param method Solver name.
+#' @param sum_to_one Enforce compositional estimates.
+#' @param min_probes Minimum common probes.
+#' @param min_retention Minimum reference probe retention.
+#' @param engine Computational engine. `auto` uses the compiled batch solver when available.
+#' @param ... Solver arguments.
+#' @return MethDeconvResult.
+#' @export
+deconvolve <- function(input, reference = NULL,
+                       method = c("pgnnls", "ols", "ridge", "epidish_rpc",
+                                  "epidish_cp", "epidish_cbs", "houseman_cp",
+                                  "methylcc", "refactor", "episcore", "hitimed",
+                                  "hibed", "methylresolver"),
+                       sum_to_one = TRUE, min_probes = 50L, min_retention = 0.5,
+                       engine = c("auto", "R", "cpp"), ...) {
+  method <- match.arg(method)
+  engine <- match.arg(engine)
+  dots <- list(...)
+  reserved <- intersect(names(dots), c("input", "object", "reference", "method"))
+  if (length(reserved)) {
+    stop("Do not pass reserved arguments through ...: ", paste(reserved, collapse = ", "),
+         call. = FALSE)
+  }
+  if (method == "hitimed") {
+    if (is.null(dots$tumour_type)) {
+      stop("method = 'hitimed' requires tumour_type in ...", call. = FALSE)
+    }
+    tumour_type <- dots$tumour_type
+    dots$tumour_type <- NULL
+    return(do.call(deconvolve_hitimed,
+                   c(list(input = input, tumour_type = tumour_type), dots)))
+  }
+  if (method == "hibed") {
+    return(do.call(deconvolve_hibed, c(list(input = input), dots)))
+  }
+  if (method == "methylresolver") {
+    return(do.call(deconvolve_methylresolver,
+                   c(list(input = input, reference = reference), dots)))
+  }
+  if (method == "episcore") {
+    if (is.null(reference)) stop("method = 'episcore' requires a reference matrix.", call. = FALSE)
+    return(do.call(deconvolve_episcore,
+                   c(list(input = input, reference = reference), dots)))
+  }
+  if (method == "methylcc") {
+    return(do.call(deconvolve_methylcc, c(list(object = input), dots)))
+  }
+  if (method == "refactor") {
+    return(do.call(estimate_refactor, c(list(input = input), dots)))
+  }
+  if (is.null(reference) || !inherits(reference, "MethReference")) {
+    stop("This method requires reference to be a MethReference.", call. = FALSE)
+  }
+  if (method %in% c("epidish_rpc", "epidish_cp", "epidish_cbs", "houseman_cp")) {
+    epi_method <- switch(method,
+      epidish_rpc = "RPC", epidish_cp = "CP", epidish_cbs = "CBS",
+      houseman_cp = "CP"
+    )
+    return(.deconvolve_epidish(
+      input, reference, epi_method = epi_method, method_id = method,
+      min_probes = min_probes, min_retention = min_retention, ...
+    ))
+  }
+  if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
+  compatibility <- check_compatibility(input, reference, min_probes, min_retention)
+  if (!compatibility$compatible) {
+    stop("Input/reference incompatibility: ", paste(compatibility$reasons, collapse = ", "), call. = FALSE)
+  }
+  probes <- compatibility$common_probes
+  A <- reference$matrix[probes, , drop = FALSE]
+  B <- input$beta[probes, , drop = FALSE]
+  keep <- rowSums(is.finite(A)) == ncol(A)
+  A <- A[keep, , drop = FALSE]
+  B <- B[keep, , drop = FALSE]
+  if (nrow(A) < min_probes) stop("Too few complete reference probes after filtering.", call. = FALSE)
+
+  estimates <- matrix(NA_real_, nrow = ncol(A), ncol = ncol(B),
+                      dimnames = list(colnames(A), colnames(B)))
+  residual <- stats::setNames(rep(NA_real_, ncol(B)), colnames(B))
+  convergence <- vector("list", ncol(B))
+  start <- proc.time()[[3L]]
+  cpp_available <- exists("cpp_pgnnls_batch", mode = "function")
+  use_cpp <- method == "pgnnls" && engine != "R" && cpp_available && all(is.finite(B))
+  if (engine == "cpp" && method != "pgnnls") {
+    stop("The C++ engine is implemented only for method = 'pgnnls'.", call. = FALSE)
+  }
+  if (engine == "cpp" && !use_cpp) {
+    stop("The C++ engine is unavailable or the beta matrix contains missing values.", call. = FALSE)
+  }
+  if (use_cpp) {
+    fit_cpp <- cpp_pgnnls_batch(
+      A, B, sum_to_one,
+      tol = dots$tol %||% 1e-9,
+      max_iter = dots$max_iter %||% 5000L
+    )
+    estimates[,] <- fit_cpp$estimates
+    for (j in seq_len(ncol(B))) {
+      residual[[j]] <- sqrt(mean((B[, j] - as.vector(A %*% estimates[, j]))^2))
+      convergence[[j]] <- list(
+        converged = isTRUE(fit_cpp$converged[[j]]),
+        iterations = fit_cpp$iterations[[j]], engine = "cpp"
+      )
+    }
+  } else {
+  for (j in seq_len(ncol(B))) {
+    ok <- is.finite(B[, j])
+    if (sum(ok) < min_probes) {
+      convergence[[j]] <- list(converged = FALSE, reason = "too_many_missing_probes")
+      next
+    }
+    Aj <- A[ok, , drop = FALSE]
+    bj <- B[ok, j]
+    x <- switch(method,
+      pgnnls = .solve_pgnnls(Aj, bj, sum_to_one = sum_to_one, ...),
+      ols = .solve_ols(Aj, bj, sum_to_one = sum_to_one),
+      ridge = .solve_ridge(Aj, bj, sum_to_one = sum_to_one, ...)
+    )
+    estimates[, j] <- x
+    residual[[j]] <- sqrt(mean((bj - as.vector(Aj %*% x))^2))
+    convergence[[j]] <- list(
+      converged = isTRUE(attr(x, "converged")) || method != "pgnnls",
+      iterations = attr(x, "iterations") %||% NA_integer_, engine = "R"
+    )
+  }
+  }
+  runtime <- proc.time()[[3L]] - start
+  names(convergence) <- colnames(B)
+  result <- structure(list(
+    estimates = estimates,
+    method = method,
+    reference_id = reference$id,
+    platform = input$platform,
+    common_probes = rownames(A),
+    probe_retention = nrow(A) / nrow(reference$matrix),
+    residual_rmse = residual,
+    convergence = convergence,
+    runtime_seconds = runtime,
+    sum_to_one = sum_to_one,
+    call = match.call(),
+    diagnostics = NULL
+  ), class = "MethDeconvResult")
+  result$diagnostics <- diagnose_deconvolution(result, reference)
+  result
+}
+
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
+#' Run several compatible methods
+#' @param input Methylation input.
+#' @param reference MethReference or adapter-specific reference.
+#' @param methods Character vector of methods.
+#' @param continue_on_error Preserve failures as records.
+#' @param method_args Named list of method-specific argument lists.
+#' @param ... Passed to deconvolve.
+#' @return Named list of results or failures.
+#' @export
+deconvolve_many <- function(input, reference = NULL,
+                            methods = c("pgnnls", "ols", "ridge", "epidish_rpc"),
+                            continue_on_error = TRUE, method_args = list(), ...) {
+  if (!is.character(methods) || !length(methods) || anyNA(methods) || any(methods == "")) {
+    stop("methods must be a non-empty character vector.", call. = FALSE)
+  }
+  if (!is.list(method_args) || (length(method_args) && is.null(names(method_args)))) {
+    stop("method_args must be a named list.", call. = FALSE)
+  }
+  common_args <- list(...)
+  reserved <- intersect(names(common_args), c("input", "reference", "method"))
+  if (length(reserved)) {
+    stop("Do not pass reserved arguments through ...: ", paste(reserved, collapse = ", "),
+         call. = FALSE)
+  }
+  out <- lapply(methods, function(m) {
+    specific <- method_args[[m]] %||% list()
+    if (!is.list(specific)) stop("Each method_args entry must be a list.", call. = FALSE)
+    args <- utils::modifyList(common_args, specific)
+    tryCatch(do.call(deconvolve,
+                     c(list(input = input, reference = reference, method = m), args)),
+             error = function(e) {
+      if (!continue_on_error) stop(e)
+      structure(list(method = m, error = conditionMessage(e)), class = "MethDeconvFailure")
+    })
+  })
+  names(out) <- methods
+  out
+}
+
+#' @export
+print.MethDeconvResult <- function(x, ...) {
+  cat("<MethDeconvResult>\n")
+  cat(" method:    ", x$method, "\n", sep = "")
+  cat(" reference: ", x$reference_id, "\n", sep = "")
+  cat(" samples:   ", ncol(x$estimates), "\n", sep = "")
+  cat(" cell types:", nrow(x$estimates), "\n")
+  cat(" probes:    ", length(x$common_probes), "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+summary.MethDeconvResult <- function(object, ...) {
+  list(
+    method = object$method,
+    reference_id = object$reference_id,
+    dimensions = dim(object$estimates),
+    residual_rmse = summary(object$residual_rmse),
+    runtime_seconds = object$runtime_seconds,
+    diagnostics = object$diagnostics
+  )
+}

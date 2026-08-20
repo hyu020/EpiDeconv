@@ -1,0 +1,218 @@
+test_that("simplex projection is valid", {
+  x <- project_simplex(c(-1, 0.2, 3))
+  expect_true(all(x >= 0))
+  expect_equal(sum(x), 1, tolerance = 1e-12)
+  expect_error(project_simplex(numeric()), "non-empty")
+})
+
+test_that("EPIC v2 identifiers are normalized and duplicated designs collapse", {
+  beta <- matrix(c(.1, .3, .8, .2, .4, .6), nrow = 3, byrow = TRUE,
+                 dimnames = list(c("cg000001_TC11", "cg000001_BC21", "cg000002"),
+                                 c("S1", "S2")))
+  input <- read_methylation(beta)
+  expect_identical(input$platform, "EPICv2")
+  expect_identical(rownames(input$beta), c("cg000001", "cg000002"))
+  expect_equal(unname(input$beta["cg000001", ]), c(.45, .25))
+  expect_equal(input$probe_harmonization$normalized_ids, 2L)
+  expect_equal(input$probe_harmonization$collapsed_probes, 1L)
+  expect_identical(normalize_probe_ids("cg000001_TC11"), "cg000001")
+})
+
+test_that("projected solver recovers noiseless mixtures", {
+  set.seed(1)
+  A <- matrix(runif(300), nrow = 100, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(100)), c("A", "B", "C")))
+  ref <- create_reference(A, "toy", "synthetic", "unknown")
+  truth <- matrix(c(0.1, 0.3, 0.6, 0.7, 0.2, 0.1), nrow = 3,
+                  dimnames = list(c("A", "B", "C"), c("S1", "S2")))
+  input <- simulate_mixtures(ref, truth, noise_sd = 0)
+  fit <- deconvolve(input, ref, method = "pgnnls")
+  expect_equal(fit$estimates, truth, tolerance = 1e-6)
+})
+
+test_that("input validation rejects invalid beta values", {
+  x <- matrix(c(0.1, 1.2), nrow = 2,
+              dimnames = list(c("cg1", "cg2"), "S1"))
+  expect_error(read_methylation(x), "\\[0, 1\\]")
+  expect_error(create_reference(
+    matrix(runif(20), ncol = 2,
+           dimnames = list(paste0("cg", 1:10), c("A", "B"))),
+    "bad", "blood", "850K"
+  ), "platform")
+})
+
+test_that("OLS remains genuinely unconstrained when requested", {
+  A <- matrix(c(1, 0.8, 0, 0.2), nrow = 2, byrow = TRUE,
+              dimnames = list(c("cg1", "cg2"), c("A", "B")))
+  ref <- create_reference(A, "ols-test", "synthetic", "unknown")
+  beta <- matrix(c(0, 0.5), ncol = 1,
+                 dimnames = list(c("cg1", "cg2"), "S1"))
+  fit <- deconvolve(beta, ref, method = "ols", sum_to_one = FALSE,
+                    min_probes = 2, min_retention = 0, engine = "R")
+  expect_lt(fit$estimates["A", "S1"], 0)
+  expect_false("composition_sum_error" %in% fit$diagnostics$warnings)
+  expect_true("negative_fraction_estimates" %in% fit$diagnostics$warnings)
+})
+
+test_that("solver controls reject invalid iteration limits", {
+  A <- matrix(runif(120), nrow = 60, ncol = 2,
+              dimnames = list(paste0("cg", 1:60), c("A", "B")))
+  ref <- create_reference(A, "iter-test", "synthetic", "unknown")
+  beta <- matrix(rowMeans(A), ncol = 1,
+                 dimnames = list(rownames(A), "S1"))
+  expect_error(deconvolve(beta, ref, method = "pgnnls", engine = "R",
+                          max_iter = 0), "positive integer")
+})
+
+test_that("EpiDISH adapter returns standardized estimates", {
+  skip_if_not_installed("EpiDISH")
+  set.seed(2)
+  A <- matrix(runif(240), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "toy-epidish", "synthetic", "unknown")
+  truth <- matrix(c(0.2, 0.3, 0.5, 0.6, 0.2, 0.2), nrow = 3,
+                  dimnames = list(colnames(A), c("S1", "S2")))
+  beta <- simulate_mixtures(ref, truth, noise_sd = 0.001)
+  fit <- deconvolve(beta, ref, method = "epidish_rpc")
+  expect_s3_class(fit, "MethDeconvResult")
+  expect_identical(dim(fit$estimates), c(3L, 2L))
+  expect_lt(max(abs(fit$estimates - truth)), 0.03)
+})
+
+test_that("benchmark calibration influences runnable recommendations", {
+  metrics <- data.frame(
+    method = rep(c("pgnnls", "epidish_rpc", "epidish_cbs"), 2),
+    rmse = c(0.03, 0.01, 0.02, 0.04, 0.02, 0.03)
+  )
+  model <- calibrate_recommender(metrics)
+  beta <- matrix(runif(200), nrow = 100,
+                 dimnames = list(paste0("cg", seq_len(100)), c("S1", "S2")))
+  recommendations <- recommend_deconvolution(beta, tissue = "blood",
+                                               benchmark_model = model)
+  if (isTRUE(method_info("epidish_rpc")$runnable)) {
+    expect_equal(recommendations$method[[1L]], "epidish_rpc")
+  } else {
+    expect_equal(recommendations$method[[1L]], "pgnnls")
+  }
+  expect_true(all(diff(recommendations$rank) == 1L))
+})
+
+test_that("context-specific recommendation calibration is used", {
+  metrics <- data.frame(
+    method = rep(c("pgnnls", "epidish_rpc"), 2),
+    rmse = c(.01, .08, .09, .01),
+    tissue = rep(c("adult blood", "cord blood"), each = 2),
+    platform = "unknown", resolution = "broad"
+  )
+  model <- calibrate_recommender(metrics)
+  beta <- matrix(runif(200), nrow = 100,
+                 dimnames = list(paste0("cg", 1:100), c("S1", "S2")))
+  recommendation <- recommend_deconvolution(
+    beta, tissue = "adult blood", benchmark_model = model
+  )
+  expect_true(all(recommendation$benchmark_context ==
+                    "tissue=adult blood|platform=unknown|resolution=broad"))
+  expect_equal(recommendation$benchmark_error[recommendation$method == "pgnnls"], .01)
+  unknown <- recommend_deconvolution(beta, tissue = "skeletal muscle")
+  expect_true("refactor" %in% unknown$method)
+  expect_false("refreeewas" %in% unknown$method)
+})
+
+test_that("method registry exposes executable runners and aliases", {
+  registry <- list_methods(refresh_availability = FALSE)
+  expect_identical(registry$runner[registry$method == "refactor"], "deconvolve")
+  expect_identical(registry$alias_of[registry$method == "houseman_cp"], "epidish_cp")
+  expect_error(deconvolve(matrix(.5, nrow = 60, ncol = 1,
+                                 dimnames = list(paste0("cg", 1:60), "S1")),
+                          method = "hitimed"), "tumour_type")
+})
+
+test_that("hierarchical fitting uses a conditional residual", {
+  set.seed(42)
+  probes <- paste0("cg", seq_len(100))
+  tumour <- runif(100, .1, .4)
+  subtype_a <- runif(100, .55, .8)
+  subtype_b <- runif(100, .2, .5)
+  names(tumour) <- names(subtype_a) <- names(subtype_b) <- probes
+  conditional_truth <- c(A = .25, B = .75)
+  immune <- subtype_a * conditional_truth[["A"]] + subtype_b * conditional_truth[["B"]]
+  broad <- create_reference(
+    cbind(Tumour = tumour, Immune = immune), "broad", "synthetic", "unknown"
+  )
+  fine <- create_reference(
+    cbind(A = subtype_a, B = subtype_b), "fine", "synthetic", "unknown"
+  )
+  beta <- matrix(.6 * tumour + .4 * immune, ncol = 1,
+                 dimnames = list(probes, "S1"))
+  fit <- hierarchical_deconvolution(beta, broad, fine, compartment = "Immune",
+                                    method = "pgnnls", min_probes = 50,
+                                    engine = "R")
+  expect_equal(fit$stage1$estimates["Immune", "S1"], .4, tolerance = 1e-5)
+  expect_equal(fit$stage2_conditional$estimates[, "S1"],
+               conditional_truth, tolerance = 1e-5)
+  expect_equal(sum(fit$total_sample_fractions[, "S1"]), .4, tolerance = 1e-5)
+})
+
+test_that("simulation preserves the caller RNG state", {
+  A <- matrix(runif(180), nrow = 60, ncol = 3,
+              dimnames = list(paste0("cg", 1:60), c("A", "B", "C")))
+  ref <- create_reference(A, "rng", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  set.seed(991)
+  state <- .Random.seed
+  simulate_mixtures(ref, truth, noise_sd = .01, seed = 2)
+  expect_identical(.Random.seed, state)
+})
+
+test_that("ReFACTor adapter returns explicitly unlabelled components", {
+  skip_if_not_installed("TCA")
+  set.seed(3)
+  beta <- matrix(runif(2000), nrow = 100,
+                 dimnames = list(paste0("cg", seq_len(100)), paste0("S", seq_len(20))))
+  fit <- estimate_refactor(beta, k = 3, sparsity = 30)
+  expect_s3_class(fit, "MethLatentCompositionResult")
+  expect_false(fit$labelled)
+  expect_identical(dim(fit$scores), c(20L, 3L))
+})
+
+test_that("latent and unsupported result classes are not ranked as labelled fits", {
+  latent <- structure(list(components = matrix(1, 1, 1)),
+                      class = "MethLatentCompositionResult")
+  ranked <- select_best_result(list(refactor = latent))
+  expect_false(ranked$success)
+  expect_true(is.infinite(ranked$quality_score))
+  expect_match(ranked$reason, "cannot be ranked")
+})
+
+test_that("OOR diagnostics and bootstrap intervals are well formed", {
+  set.seed(4)
+  A <- matrix(runif(240), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "toy-uncertainty", "synthetic", "unknown")
+  truth <- matrix(c(0.2, 0.3, 0.5, 0.6, 0.2, 0.2), nrow = 3,
+                  dimnames = list(colnames(A), c("S1", "S2")))
+  input <- simulate_mixtures(ref, truth, noise_sd = 0.002)
+  fit <- deconvolve(input, ref)
+  oor <- diagnose_oor(input, fit, ref)
+  expect_equal(nrow(oor), 2L)
+  expect_true(all(is.finite(oor$oor_score)))
+  boot <- bootstrap_deconvolution(input, ref, n_boot = 10, seed = 9)
+  expect_identical(dim(boot$draws), c(3L, 2L, 10L))
+  expect_true(all(boot$lower <= boot$upper))
+})
+
+test_that("QC report is self-contained HTML", {
+  set.seed(5)
+  A <- matrix(runif(240), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "toy-report", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), nrow = 3,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth)
+  fit <- deconvolve(input, ref)
+  path <- tempfile(fileext = ".html")
+  write_qc_report(fit, ref, path, input = input)
+  expect_true(file.exists(path))
+  expect_match(paste(readLines(path), collapse = ""), "Estimated cell fractions")
+})

@@ -1,0 +1,74 @@
+---
+title: "Getting started with EpiDeconvHub"
+vignette: >
+  %\VignetteIndexEntry{Getting started with EpiDeconvHub}
+  %\VignetteEngine{knitr::knitr}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+`EpiDeconvHub` provides validated objects and a common interface for
+deconvolving Illumina DNA methylation microarrays. The minimal workflow is:
+
+```{r example}
+library(EpiDeconvHub)
+
+set.seed(1)
+reference_matrix <- matrix(
+  runif(300), nrow = 100,
+  dimnames = list(paste0("cg", seq_len(100)), c("T", "B", "Mono"))
+)
+reference <- create_reference(
+  reference_matrix, id = "example", tissue = "blood", platform = "unknown"
+)
+truth <- matrix(
+  c(0.2, 0.3, 0.5, 0.6, 0.1, 0.3), nrow = 3,
+  dimnames = list(colnames(reference_matrix), c("sample1", "sample2"))
+)
+beta <- simulate_mixtures(reference, truth, noise_sd = 0.002)
+fit <- deconvolve(beta, reference, method = "pgnnls")
+round(fit$estimates, 3)
+```
+
+For production analyses, inspect `check_compatibility()` before fitting and
+retain the diagnostics stored in the returned result. Restricted third-party
+software and reference matrices are not redistributed; their adapters are
+activated only when the user has installed and licensed the dependency.
+
+## Compare methods and retain failure records
+
+```{r compare}
+methods <- c("pgnnls", "ridge")
+fits <- deconvolve_many(beta, reference, methods = methods)
+select_best_result(fits)
+```
+
+## Diagnose reference mismatch and quantify uncertainty
+
+```{r diagnostics}
+oor <- diagnose_oor(beta, fit, reference)
+oor
+
+boot <- bootstrap_deconvolution(beta, reference, n_boot = 20, seed = 11)
+round(boot$lower, 3)
+round(boot$upper, 3)
+```
+
+The probe bootstrap measures marker-set sensitivity. It is not a substitute for
+external biological validation and should be calibrated when compatible
+gold-standard samples are available.
+
+## Create a self-contained QC report
+
+```{r report, eval=FALSE}
+recommendations <- recommend_deconvolution(beta, tissue = "blood",
+                                             reference = reference)
+write_qc_report(fit, reference, "EpiDeconvHub_QC.html",
+                input = beta, recommendations = recommendations)
+```
+
+The report includes fraction estimates, probe retention, condition number, VIF,
+residual/OOR statistics, warnings and the recommendation ranking.

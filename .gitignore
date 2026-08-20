@@ -1,0 +1,9 @@
+*.o
+*.so
+*.dll
+*.a
+*.tar.gz
+.Rhistory
+.RData
+.Rproj.user/
+*.Rcheck/
