@@ -4,12 +4,26 @@
 \alias{select_best_result}
 \title{Select a result using diagnostics and optional recommendations}
 \usage{
-select_best_result(results, recommendations = NULL)
+select_best_result(
+  results,
+  recommendations = NULL,
+  tie_band = 0.05,
+  min_probe_retention = 0.5,
+  severe_oor_methods = character()
+)
 }
 \arguments{
 \item{results}{Named list returned by `deconvolve_many()`.}
 
 \item{recommendations}{Optional output from `recommend_deconvolution()`.}
+
+\item{tie_band}{Relative development-error band within which outcome-blind
+diagnostics break ties.}
+
+\item{min_probe_retention}{Minimum reference-probe retention for eligibility.}
+
+\item{severe_oor_methods}{Optional character vector of methods flagged by an
+externally calibrated OOR rule.}
 }
 \value{
 Ranked method-level quality table.

@@ -237,6 +237,33 @@ test_that("latent and unsupported result classes are not ranked as labelled fits
   expect_match(ranked$reason, "cannot be ranked")
 })
 
+test_that("result selection uses a frozen near-tie band and can abstain", {
+  set.seed(71)
+  A <- matrix(runif(240), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "selector", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth)
+  fits <- deconvolve_many(input, ref, methods = c("pgnnls", "ridge"),
+                          engine = "R")
+  fits$pgnnls$probe_retention <- .8
+  fits$ridge$probe_retention <- .95
+  recommendations <- data.frame(
+    method = c("pgnnls", "ridge"), rank = c(1, 2),
+    benchmark_error = c(.100, .104), reference_compatible = TRUE
+  )
+  selected <- select_best_result(fits, recommendations, tie_band = .05)
+  expect_identical(selected$method[selected$selected], "ridge")
+  expect_false(isTRUE(attr(selected, "abstained")))
+
+  abstained <- select_best_result(
+    fits, recommendations, severe_oor_methods = c("pgnnls", "ridge")
+  )
+  expect_false(any(abstained$selected))
+  expect_true(isTRUE(attr(abstained, "abstained")))
+})
+
 test_that("OOR diagnostics and bootstrap intervals are well formed", {
   set.seed(4)
   A <- matrix(runif(240), nrow = 80, ncol = 3,

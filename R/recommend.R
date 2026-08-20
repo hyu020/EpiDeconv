@@ -279,21 +279,39 @@ recommend_deconvolution <- function(input, tissue = "unknown", tumour = FALSE,
 #' Select a result using diagnostics and optional recommendations
 #' @param results Named list returned by `deconvolve_many()`.
 #' @param recommendations Optional output from `recommend_deconvolution()`.
+#' @param tie_band Relative development-error band within which outcome-blind
+#'   diagnostics break ties.
+#' @param min_probe_retention Minimum reference-probe retention for eligibility.
+#' @param severe_oor_methods Optional character vector of methods flagged by an
+#'   externally calibrated OOR rule.
 #' @return Ranked method-level quality table.
 #' @export
-select_best_result <- function(results, recommendations = NULL) {
+select_best_result <- function(results, recommendations = NULL,
+                               tie_band = 0.05, min_probe_retention = 0.5,
+                               severe_oor_methods = character()) {
   if (!is.list(results) || !length(results)) stop("results must be a non-empty list.", call. = FALSE)
+  if (!is.finite(tie_band) || tie_band < 0) {
+    stop("tie_band must be one non-negative finite value.", call. = FALSE)
+  }
+  if (!is.finite(min_probe_retention) || min_probe_retention < 0 ||
+      min_probe_retention > 1) {
+    stop("min_probe_retention must lie in [0, 1].", call. = FALSE)
+  }
   rows <- lapply(names(results), function(method) {
     fit <- results[[method]]
     if (inherits(fit, "MethDeconvFailure")) {
       return(data.frame(method, success = FALSE, quality_score = Inf,
                         residual_rmse = NA_real_, warning_count = NA_integer_,
+                        probe_retention = NA_real_, converged = FALSE,
+                        condition_number = NA_real_, runtime_seconds = NA_real_,
                         reason = fit$error, stringsAsFactors = FALSE))
     }
     if (!inherits(fit, "MethDeconvResult")) {
       return(data.frame(
         method, success = FALSE, quality_score = Inf,
         residual_rmse = NA_real_, warning_count = NA_integer_,
+        probe_retention = NA_real_, converged = FALSE,
+        condition_number = NA_real_, runtime_seconds = NA_real_,
         reason = "Result is not a labelled MethDeconvResult and cannot be ranked by reconstruction error.",
         stringsAsFactors = FALSE
       ))
@@ -301,17 +319,72 @@ select_best_result <- function(results, recommendations = NULL) {
     residual <- mean(fit$residual_rmse, na.rm = TRUE)
     if (!is.finite(residual)) residual <- Inf
     warning_count <- length(fit$diagnostics$warnings)
+    converged <- length(fit$convergence) > 0L &&
+      all(vapply(fit$convergence, function(x) isTRUE(x$converged), logical(1)))
+    condition_number <- fit$diagnostics$reference_condition_number %||% NA_real_
     data.frame(method, success = TRUE,
-               quality_score = residual + warning_count,
+               quality_score = NA_real_,
                residual_rmse = residual, warning_count = warning_count,
+               probe_retention = fit$probe_retention %||% NA_real_,
+               converged = converged,
+               condition_number = condition_number,
+               runtime_seconds = fit$runtime_seconds %||% NA_real_,
                reason = "", stringsAsFactors = FALSE)
   })
   ans <- do.call(rbind, rows)
+  ans$recommendation_rank <- NA_real_
+  ans$benchmark_error <- NA_real_
+  ans$reference_compatible <- NA
   if (!is.null(recommendations)) {
     ans$recommendation_rank <- recommendations$rank[match(ans$method, recommendations$method)]
-    ans$quality_score <- ans$quality_score + ifelse(is.na(ans$recommendation_rank), 1, ans$recommendation_rank / 100)
+    if ("benchmark_error" %in% names(recommendations)) {
+      ans$benchmark_error <- recommendations$benchmark_error[
+        match(ans$method, recommendations$method)
+      ]
+    }
+    if ("reference_compatible" %in% names(recommendations)) {
+      ans$reference_compatible <- recommendations$reference_compatible[
+        match(ans$method, recommendations$method)
+      ]
+    }
   }
-  ans <- ans[order(ans$quality_score), , drop = FALSE]
-  ans$selected <- seq_len(nrow(ans)) == 1L
+  ans$severe_oor <- ans$method %in% severe_oor_methods
+  ans$eligible <- ans$success & ans$converged &
+    is.finite(ans$residual_rmse) & is.finite(ans$probe_retention) &
+    ans$probe_retention >= min_probe_retention & !ans$severe_oor &
+    (is.na(ans$reference_compatible) | ans$reference_compatible)
+  ans$near_tie <- FALSE
+  development_rows <- ans$eligible & is.finite(ans$benchmark_error)
+  if (any(development_rows)) {
+    best <- min(ans$benchmark_error[development_rows])
+    threshold <- best + tie_band * max(best, .Machine$double.eps)
+    ans$near_tie[development_rows] <- ans$benchmark_error[development_rows] <= threshold
+  } else {
+    ans$near_tie[ans$eligible] <- TRUE
+  }
+  ans$selection_group <- ifelse(!ans$eligible, 2L, ifelse(ans$near_tie, 0L, 1L))
+  finite_or_inf <- function(x) ifelse(is.finite(x), x, Inf)
+  ord <- order(
+    ans$selection_group,
+    -ifelse(is.finite(ans$probe_retention), ans$probe_retention, -Inf),
+    finite_or_inf(ans$condition_number),
+    finite_or_inf(ans$residual_rmse),
+    finite_or_inf(ans$runtime_seconds),
+    ans$warning_count,
+    ans$method
+  )
+  ans <- ans[ord, , drop = FALSE]
+  ans$quality_score <- seq_len(nrow(ans))
+  ans$quality_score[!ans$eligible] <- Inf
+  ans$selected <- FALSE
+  if (any(ans$eligible)) ans$selected[which(ans$eligible)[[1L]]] <- TRUE
+  ans$reason[!ans$success & ans$reason == ""] <- "method_failed"
+  ans$reason[ans$success & !ans$converged] <- "non_convergence"
+  ans$reason[ans$success & is.finite(ans$probe_retention) &
+               ans$probe_retention < min_probe_retention] <- "insufficient_probe_retention"
+  ans$reason[ans$severe_oor] <- "severe_out_of_reference"
+  attr(ans, "abstained") <- !any(ans$selected)
+  attr(ans, "abstention_reason") <- if (any(ans$selected)) "" else
+    "No labelled result passed convergence, compatibility, retention and OOR gates."
   ans
 }
