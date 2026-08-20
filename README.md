@@ -1,16 +1,25 @@
 # EpiDeconvHub
 
-EpiDeconvHub is an array-only R framework for cell-composition deconvolution of Illumina 450K, EPIC v1 and EPIC v2 DNA methylation data. It combines a fast C++ constrained solver with adapters for established R methods, reference/platform compatibility checks, benchmark-informed recommendations, out-of-reference diagnostics, bootstrap intervals and self-contained HTML reports.
+EpiDeconvHub is an array-only R framework for cell-composition deconvolution of Illumina 450K, EPIC v1 and EPIC v2 DNA methylation data. It combines a C++ constrained solver with adapters for established R methods, reference/platform compatibility checks, evidence-aware routing, out-of-reference diagnostics, marker-set sensitivity intervals and self-contained HTML reports.
+
+The development version separates literature inventory entries, supported
+method identifiers, independent backends and methods that are runnable in the
+current environment. Use `method_support_summary()` rather than treating every
+registered identifier as an implemented algorithm.
 
 ## What it does
 
 - reads beta matrices or paired IDAT files;
 - preprocesses IDATs with minfi (`noob`, `funnorm` or raw beta extraction);
 - detects array platforms, normalizes EPIC v2 suffixes and deterministically collapses duplicate probe identifiers;
-- runs native pGNNLS, ridge and OLS plus available EpiDISH, methylCC, ReFACTor, EpiSCORE, HiTIMED, HiBED and MethylResolver adapters;
+- runs native pGNNLS, ridge and OLS plus optional BVLS, lasso, elastic-net,
+  EpiDISH, methylCC, ReFACTor, EpiSCORE, HiTIMED, HiBED and MethylResolver
+  adapters;
 - keeps reference-free components explicitly unlabelled;
-- recommends context-appropriate method/reference combinations;
-- reports probe retention, condition number, VIF, residuals, OOR scores and bootstrap intervals;
+- routes users to context-compatible method/reference combinations and exposes
+  the evidence used for ranking;
+- reports probe retention, condition number, VIF, residuals, OOR scores and
+  marker-set bootstrap intervals;
 - creates an auditable HTML QC report.
 
 ## What it does not do
@@ -20,7 +29,7 @@ EpiDeconvHub does not process bisulfite-sequencing reads, deconvolve transcripto
 ## Installation
 
 ```r
-install.packages("EpiDeconvHub_0.1.1.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconvHub_0.2.0.tar.gz", repos = NULL, type = "source")
 ```
 
 Or install the current GitHub version:
@@ -36,22 +45,31 @@ Windows source installation requires the Rtools toolchain matching the installed
 ```r
 library(EpiDeconvHub)
 
-input <- read_methylation(beta_matrix, platform = "EPICv1")
+reference_matrix <- as.matrix(read.delim(
+  system.file("extdata", "example_reference.tsv", package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
+beta_matrix <- as.matrix(read.delim(
+  system.file("extdata", "example_beta.tsv", package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
+input <- read_methylation(beta_matrix, platform = "unknown")
 reference <- create_reference(reference_matrix,
                               id = "my_reference",
                               tissue = "adult blood",
-                              platform = c("450K", "EPICv1"))
+                              platform = "unknown")
 
 check_compatibility(input, reference)
 recommend_deconvolution(input, tissue = "adult blood", reference = reference)
 
 fits <- deconvolve_many(input, reference,
-                        methods = c("pgnnls", "epidish_rpc", "epidish_cbs"))
+                        methods = c("pgnnls", "ridge"), min_probes = 10)
 select_best_result(fits)
 
 fit <- fits$pgnnls
 diagnose_oor(input, fit, reference)
-uncertainty <- bootstrap_deconvolution(input, reference, n_boot = 200)
+uncertainty <- bootstrap_deconvolution(input, reference, n_boot = 200,
+                                       min_probes = 10)
 write_qc_report(fit, reference, "deconvolution_QC.html", input = input)
 ```
 
@@ -80,8 +98,16 @@ deconvolve_methylcc(rg_channel_set)
 estimate_refactor(beta_matrix, k = 5)
 ```
 
-Availability depends on installed upstream packages and, for some reference libraries, separate licensing. Use `list_methods()` to inspect implementation, dependency and runnable status.
+Availability depends on installed upstream packages and, for some reference libraries, separate licensing. Use `list_methods()` to inspect implementation, support level, dependency and runnable status, and `method_support_summary()` for non-duplicated counts.
 
 ## Reproducibility
 
-The accompanying project archive contains frozen algorithm/reference registries, RAW and processed benchmark scripts, gold-standard metrics, TCGA validation summaries, simulation stress tests, paper figures/tables and package-check logs. Raw GEO/TCGA data are intentionally not bundled.
+The manuscript-analysis workflow is maintained separately from the installable
+package and will be archived with a permanent DOI for the paper release. Raw
+GEO/TCGA data are not bundled; accession-aware acquisition scripts, processed
+test fixtures, checksums and frozen result tables are provided instead.
+
+The current probe bootstrap measures sensitivity to the selected marker set.
+It showed undercoverage in the v0.1.1 simulation study and must not be
+interpreted as a calibrated frequentist confidence interval without external
+calibration.

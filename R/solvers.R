@@ -48,6 +48,60 @@ project_simplex <- function(x, z = 1) {
   as.vector(solution[seq_len(k)])
 }
 
+.solve_bvls <- function(A, b, sum_to_one = TRUE, lower = 0, upper = 1) {
+  if (!requireNamespace("bvls", quietly = TRUE)) {
+    stop("Method 'bvls' requires the suggested package 'bvls'.", call. = FALSE)
+  }
+  k <- ncol(A)
+  lower <- rep_len(as.numeric(lower), k)
+  upper <- rep_len(as.numeric(upper), k)
+  if (any(!is.finite(lower)) || any(!is.finite(upper)) || any(lower > upper)) {
+    stop("lower and upper must define finite valid coefficient bounds.", call. = FALSE)
+  }
+  fit <- bvls::bvls(A, b, bl = lower, bu = upper)
+  x <- as.numeric(stats::coef(fit))
+  if (sum_to_one) x <- project_simplex(x)
+  attr(x, "converged") <- all(is.finite(x))
+  x
+}
+
+.solve_glmnet <- function(A, b, alpha, sum_to_one = TRUE, lambda = NULL,
+                          nfolds = 5L) {
+  if (!requireNamespace("glmnet", quietly = TRUE)) {
+    stop("Methods 'lasso' and 'elastic_net' require the suggested package 'glmnet'.",
+         call. = FALSE)
+  }
+  if (length(alpha) != 1L || !is.finite(alpha) || alpha < 0 || alpha > 1) {
+    stop("alpha must be one finite value in [0, 1].", call. = FALSE)
+  }
+  if (!is.null(lambda)) {
+    if (length(lambda) != 1L || !is.finite(lambda) || lambda < 0) {
+      stop("lambda must be NULL or one non-negative finite value.", call. = FALSE)
+    }
+    fit <- glmnet::glmnet(
+      x = A, y = b, alpha = alpha, lambda = lambda, intercept = FALSE,
+      standardize = FALSE, lower.limits = 0
+    )
+    x <- as.numeric(stats::coef(fit, s = lambda))[-1L]
+  } else {
+    nfolds <- as.integer(nfolds)
+    if (length(nfolds) != 1L || is.na(nfolds) || nfolds < 3L) {
+      stop("nfolds must be an integer of at least 3.", call. = FALSE)
+    }
+    nfolds <- min(nfolds, nrow(A))
+    foldid <- ((seq_len(nrow(A)) - 1L) %% nfolds) + 1L
+    fit <- glmnet::cv.glmnet(
+      x = A, y = b, alpha = alpha, foldid = foldid, intercept = FALSE,
+      standardize = FALSE, lower.limits = 0
+    )
+    x <- as.numeric(stats::coef(fit, s = "lambda.min"))[-1L]
+  }
+  x <- pmax(x, 0)
+  if (sum_to_one) x <- project_simplex(x)
+  attr(x, "converged") <- all(is.finite(x))
+  x
+}
+
 .solve_pgnnls <- function(A, b, sum_to_one = TRUE, tol = 1e-9, max_iter = 5000L) {
   max_iter <- as.integer(max_iter)
   if (length(max_iter) != 1L || is.na(max_iter) || max_iter < 1L) {

@@ -29,3 +29,9 @@ A standardized methylation input object.
 \description{
 Validate and standardize methylation input
 }
+\examples{
+beta <- matrix(c(0.1, 0.8, 0.2, 0.7), nrow = 2,
+               dimnames = list(c("cg00000001", "cg00000002"),
+                               c("sample_1", "sample_2")))
+read_methylation(beta, platform = "unknown")
+}

@@ -1,16 +1,32 @@
 #' Deconvolve methylation samples
 #' @param input Methylation input or beta matrix.
 #' @param reference MethReference object or an adapter-specific reference.
-#' @param method Solver name.
+#' @param method Solver or adapter name. `bvls`, `lasso`, and `elastic_net`
+#'   require suggested packages that are not installed automatically.
 #' @param sum_to_one Enforce compositional estimates.
 #' @param min_probes Minimum common probes.
 #' @param min_retention Minimum reference probe retention.
 #' @param engine Computational engine. `auto` uses the compiled batch solver when available.
 #' @param ... Solver arguments.
 #' @return MethDeconvResult.
+#' @examples
+#' reference_file <- system.file("extdata", "example_reference.tsv",
+#'                               package = "EpiDeconvHub")
+#' beta_file <- system.file("extdata", "example_beta.tsv",
+#'                          package = "EpiDeconvHub")
+#' reference_matrix <- as.matrix(utils::read.delim(reference_file,
+#'                                                  row.names = 1,
+#'                                                  check.names = FALSE))
+#' beta <- as.matrix(utils::read.delim(beta_file, row.names = 1,
+#'                                    check.names = FALSE))
+#' reference <- create_reference(reference_matrix, id = "example_reference",
+#'                               tissue = "synthetic")
+#' result <- deconvolve(beta, reference, method = "pgnnls", min_probes = 10)
+#' result$fractions
 #' @export
 deconvolve <- function(input, reference = NULL,
-                       method = c("pgnnls", "ols", "ridge", "epidish_rpc",
+                       method = c("pgnnls", "ols", "ridge", "bvls", "lasso",
+                                  "elastic_net", "epidish_rpc",
                                   "epidish_cp", "epidish_cbs", "houseman_cp",
                                   "methylcc", "refactor", "episcore", "hitimed",
                                   "hibed", "methylresolver"),
@@ -116,12 +132,17 @@ deconvolve <- function(input, reference = NULL,
     x <- switch(method,
       pgnnls = .solve_pgnnls(Aj, bj, sum_to_one = sum_to_one, ...),
       ols = .solve_ols(Aj, bj, sum_to_one = sum_to_one),
-      ridge = .solve_ridge(Aj, bj, sum_to_one = sum_to_one, ...)
+      ridge = .solve_ridge(Aj, bj, sum_to_one = sum_to_one, ...),
+      bvls = .solve_bvls(Aj, bj, sum_to_one = sum_to_one, ...),
+      lasso = .solve_glmnet(Aj, bj, alpha = 1, sum_to_one = sum_to_one, ...),
+      elastic_net = .solve_glmnet(Aj, bj, alpha = 0.5,
+                                  sum_to_one = sum_to_one, ...)
     )
     estimates[, j] <- x
     residual[[j]] <- sqrt(mean((bj - as.vector(Aj %*% x))^2))
     convergence[[j]] <- list(
-      converged = isTRUE(attr(x, "converged")) || method != "pgnnls",
+      converged = isTRUE(attr(x, "converged")) ||
+        !method %in% c("pgnnls", "bvls", "lasso", "elastic_net"),
       iterations = attr(x, "iterations") %||% NA_integer_, engine = "R"
     )
   }

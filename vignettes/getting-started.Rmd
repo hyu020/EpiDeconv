@@ -16,20 +16,18 @@ deconvolving Illumina DNA methylation microarrays. The minimal workflow is:
 ```{r example}
 library(EpiDeconvHub)
 
-set.seed(1)
-reference_matrix <- matrix(
-  runif(300), nrow = 100,
-  dimnames = list(paste0("cg", seq_len(100)), c("T", "B", "Mono"))
-)
+reference_matrix <- as.matrix(read.delim(
+  system.file("extdata", "example_reference.tsv", package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
+beta <- as.matrix(read.delim(
+  system.file("extdata", "example_beta.tsv", package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
 reference <- create_reference(
   reference_matrix, id = "example", tissue = "blood", platform = "unknown"
 )
-truth <- matrix(
-  c(0.2, 0.3, 0.5, 0.6, 0.1, 0.3), nrow = 3,
-  dimnames = list(colnames(reference_matrix), c("sample1", "sample2"))
-)
-beta <- simulate_mixtures(reference, truth, noise_sd = 0.002)
-fit <- deconvolve(beta, reference, method = "pgnnls")
+fit <- deconvolve(beta, reference, method = "pgnnls", min_probes = 10)
 round(fit$estimates, 3)
 ```
 
@@ -42,7 +40,7 @@ activated only when the user has installed and licensed the dependency.
 
 ```{r compare}
 methods <- c("pgnnls", "ridge")
-fits <- deconvolve_many(beta, reference, methods = methods)
+fits <- deconvolve_many(beta, reference, methods = methods, min_probes = 10)
 select_best_result(fits)
 ```
 
@@ -52,14 +50,15 @@ select_best_result(fits)
 oor <- diagnose_oor(beta, fit, reference)
 oor
 
-boot <- bootstrap_deconvolution(beta, reference, n_boot = 20, seed = 11)
+boot <- bootstrap_deconvolution(beta, reference, n_boot = 20, seed = 11,
+                                min_probes = 10)
 round(boot$lower, 3)
 round(boot$upper, 3)
 ```
 
-The probe bootstrap measures marker-set sensitivity. It is not a substitute for
-external biological validation and should be calibrated when compatible
-gold-standard samples are available.
+The probe bootstrap measures marker-set sensitivity. The v0.1.1 simulation
+study showed undercoverage, so this output is not a calibrated frequentist
+confidence interval and is not a substitute for external biological validation.
 
 ## Create a self-contained QC report
 

@@ -1,7 +1,7 @@
 Package: EpiDeconvHub
 Type: Package
 Title: Unified Deconvolution for Illumina DNA Methylation Microarrays
-Version: 0.1.1
+Version: 0.2.0
 Authors@R: c(
     person("hyu020", role = c("aut", "cre"),
            email = "hyu020@users.noreply.github.com")
@@ -18,7 +18,8 @@ Encoding: UTF-8
 Depends: R (>= 4.3.0)
 Imports: Rcpp, stats
 LinkingTo: Rcpp, RcppArmadillo
-Suggests: AnnotationHub, EpiDISH, EpiSCORE, ExperimentHub, HiBED, HiTIMED,
+Suggests: AnnotationHub, bvls, EpiDISH, EpiSCORE, ExperimentHub, glmnet,
+    HiBED, HiTIMED,
     FlowSorted.Blood.450k, methylCC, MethylResolver, minfi, TCA,
     SummarizedExperiment,
     testthat (>= 3.0.0), knitr, rmarkdown

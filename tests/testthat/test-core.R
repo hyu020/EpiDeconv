@@ -30,6 +30,26 @@ test_that("projected solver recovers noiseless mixtures", {
   expect_equal(fit$estimates, truth, tolerance = 1e-6)
 })
 
+test_that("archived minimal test data recover the published truth", {
+  reference_matrix <- as.matrix(utils::read.delim(
+    system.file("extdata", "example_reference.tsv", package = "EpiDeconvHub"),
+    row.names = 1L, check.names = FALSE
+  ))
+  beta <- as.matrix(utils::read.delim(
+    system.file("extdata", "example_beta.tsv", package = "EpiDeconvHub"),
+    row.names = 1L, check.names = FALSE
+  ))
+  truth <- as.matrix(utils::read.delim(
+    system.file("extdata", "example_truth.tsv", package = "EpiDeconvHub"),
+    row.names = 1L, check.names = FALSE
+  ))
+  reference <- create_reference(reference_matrix, id = "archived_fixture",
+                                tissue = "synthetic")
+  fit <- deconvolve(beta, reference, method = "pgnnls", min_probes = 10L)
+  expect_equal(fit$estimates[rownames(truth), colnames(truth)], truth,
+               tolerance = 1e-7)
+})
+
 test_that("input validation rejects invalid beta values", {
   x <- matrix(c(0.1, 1.2), nrow = 2,
               dimnames = list(c("cg1", "cg2"), "S1"))
@@ -122,9 +142,18 @@ test_that("method registry exposes executable runners and aliases", {
   registry <- list_methods(refresh_availability = FALSE)
   expect_identical(registry$runner[registry$method == "refactor"], "deconvolve")
   expect_identical(registry$alias_of[registry$method == "houseman_cp"], "epidish_cp")
+  expect_identical(registry$support_level[registry$method == "houseman_cp"], "alias")
+  expect_false(registry$count_as_supported[registry$method == "houseman_cp"])
+  expect_identical(registry$support_level[registry$method == "cibersortx"],
+                   "external_only")
+  expect_true("reffreeewas" %in% registry$method)
+  summary <- method_support_summary(refresh_availability = FALSE)
+  expect_equal(summary$registered_identifiers, nrow(registry))
+  expect_equal(summary$supported_independent_backends,
+               sum(registry$count_as_supported))
   expect_error(deconvolve(matrix(.5, nrow = 60, ncol = 1,
                                  dimnames = list(paste0("cg", 1:60), "S1")),
-                          method = "hitimed"), "tumour_type")
+                         method = "hitimed"), "tumour_type")
 })
 
 test_that("hierarchical fitting uses a conditional residual", {
@@ -163,6 +192,29 @@ test_that("simulation preserves the caller RNG state", {
   state <- .Random.seed
   simulate_mixtures(ref, truth, noise_sd = .01, seed = 2)
   expect_identical(.Random.seed, state)
+})
+
+test_that("bounded and penalized optional solvers return compositions", {
+  set.seed(57)
+  A <- matrix(runif(240), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "optional-solvers", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth)
+
+  skip_if_not_installed("bvls")
+  fit_bvls <- deconvolve(input, ref, method = "bvls", engine = "R")
+  expect_equal(sum(fit_bvls$estimates[, "S1"]), 1, tolerance = 1e-8)
+  expect_equal(fit_bvls$estimates[, "S1"], truth[, "S1"], tolerance = 1e-6)
+
+  skip_if_not_installed("glmnet")
+  fit_lasso <- deconvolve(input, ref, method = "lasso", engine = "R")
+  fit_elastic <- deconvolve(input, ref, method = "elastic_net", engine = "R")
+  expect_equal(sum(fit_lasso$estimates[, "S1"]), 1, tolerance = 1e-8)
+  expect_equal(sum(fit_elastic$estimates[, "S1"]), 1, tolerance = 1e-8)
+  expect_true(all(fit_lasso$estimates >= 0))
+  expect_true(all(fit_elastic$estimates >= 0))
 })
 
 test_that("ReFACTor adapter returns explicitly unlabelled components", {

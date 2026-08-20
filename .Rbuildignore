@@ -1,0 +1,10 @@
+^\.github$
+^_pkgdown\.yml$
+^Dockerfile$
+^CITATION\.cff$
+^REPRODUCIBILITY\.md$
+^renv$
+^renv\.lock$
+^\.Rprofile$
+^\.git$
+^\.gitignore$

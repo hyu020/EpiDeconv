@@ -1,7 +1,7 @@
 .method_registry <- data.frame(
   method = c(
     "pgnnls", "ridge", "ols", "epidish_rpc", "epidish_cp", "epidish_cbs",
-    "houseman_cp", "refreeewas", "reffreecellmix", "medecom", "episcore",
+    "houseman_cp", "reffreeewas", "reffreecellmix", "medecom", "episcore",
     "methylcc", "hitimed", "hibed", "bloodcelldecon", "methylresolver",
     "edec", "bayescce", "prism", "emeth", "tsisal", "scmd",
     "cibersort", "cibersortx", "methatlas", "prmeth"
@@ -44,13 +44,32 @@
   integration = "dependency_adapter", dependency = "TCA",
   implemented = TRUE, stringsAsFactors = FALSE
 ))
+.method_registry <- rbind(.method_registry, data.frame(
+  method = c("bvls", "lasso", "elastic_net"),
+  family = c("bounded", "regularized", "regularized"),
+  labelled = TRUE, reference_required = TRUE, tumour_specific = FALSE,
+  integration = "dependency_adapter",
+  dependency = c("bvls", "glmnet", "glmnet"), implemented = TRUE,
+  stringsAsFactors = FALSE
+))
 .method_registry$runner <- NA_character_
 .method_registry$runner[.method_registry$method %in%
   c("pgnnls", "ridge", "ols", "epidish_rpc", "epidish_cp", "epidish_cbs",
     "houseman_cp", "methylcc", "hitimed", "hibed", "methylresolver",
-    "episcore", "refactor")] <- "deconvolve"
+    "episcore", "refactor", "bvls", "lasso", "elastic_net")] <- "deconvolve"
 .method_registry$alias_of <- NA_character_
 .method_registry$alias_of[.method_registry$method == "houseman_cp"] <- "epidish_cp"
+.method_registry$support_level <- ifelse(
+  .method_registry$implemented, "supported", "inventory_only"
+)
+.method_registry$support_level[.method_registry$method == "houseman_cp"] <- "alias"
+.method_registry$support_level[.method_registry$method %in%
+  c("cibersort", "cibersortx", "methatlas")] <- "external_only"
+.method_registry$independent_backend <- TRUE
+.method_registry$independent_backend[.method_registry$method == "houseman_cp"] <- FALSE
+.method_registry$count_as_supported <-
+  .method_registry$support_level == "supported" &
+  .method_registry$independent_backend & !is.na(.method_registry$runner)
 
 #' List registered methods
 #' @param refresh_availability Test optional dependency availability.
@@ -68,6 +87,32 @@ list_methods <- function(refresh_availability = TRUE) {
   out$runnable <- out$implemented & !is.na(out$runner) &
     (is.na(out$dependency) | out$dependency_installed)
   out
+}
+
+#' Summarize registered and supported methods
+#'
+#' Distinguishes method identifiers from independent supported backends so that
+#' aliases and literature-only inventory entries are not counted as executable
+#' implementations.
+#'
+#' @param refresh_availability Test whether optional dependencies are installed.
+#' @return A one-row data frame of registry and support counts.
+#' @examples
+#' method_support_summary(refresh_availability = FALSE)
+#' @export
+method_support_summary <- function(refresh_availability = TRUE) {
+  registry <- list_methods(refresh_availability = refresh_availability)
+  runnable <- registry$runnable %in% TRUE
+  data.frame(
+    registered_identifiers = nrow(registry),
+    supported_identifiers = sum(registry$support_level %in% c("supported", "alias")),
+    supported_independent_backends = sum(registry$count_as_supported),
+    runnable_identifiers = sum(runnable),
+    runnable_independent_backends = sum(runnable & registry$independent_backend),
+    inventory_only_identifiers = sum(registry$support_level == "inventory_only"),
+    external_only_identifiers = sum(registry$support_level == "external_only"),
+    stringsAsFactors = FALSE
+  )
 }
 
 #' Get information for one method

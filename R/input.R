@@ -6,6 +6,11 @@
 #' @param harmonize Normalize EPIC v2 suffixes and collapse duplicate probe IDs.
 #' @param duplicate_strategy Strategy used when normalized probe IDs are duplicated.
 #' @return A standardized methylation input object.
+#' @examples
+#' beta <- matrix(c(0.1, 0.8, 0.2, 0.7), nrow = 2,
+#'                dimnames = list(c("cg00000001", "cg00000002"),
+#'                                c("sample_1", "sample_2")))
+#' read_methylation(beta, platform = "unknown")
 #' @export
 read_methylation <- function(x, platform = NULL, metadata = NULL,
                              harmonize = TRUE,

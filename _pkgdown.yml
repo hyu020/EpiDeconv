@@ -1,0 +1,28 @@
+url: https://hyu020.github.io/EpiDeconvHub/
+template:
+  bootstrap: 5
+reference:
+  - title: Input, references and compatibility
+    contents:
+      - read_methylation
+      - read_idat
+      - preprocess_idat
+      - deconvolve_idat
+      - create_reference
+      - check_compatibility
+  - title: Deconvolution and method support
+    contents:
+      - deconvolve
+      - deconvolve_many
+      - list_methods
+      - method_info
+      - method_support_summary
+      - recommend_deconvolution
+      - select_best_result
+  - title: Diagnostics and reporting
+    contents:
+      - diagnose_deconvolution
+      - diagnose_oor
+      - bootstrap_deconvolution
+      - write_qc_report
+

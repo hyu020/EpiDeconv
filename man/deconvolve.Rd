@@ -7,9 +7,9 @@
 deconvolve(
   input,
   reference = NULL,
-  method = c("pgnnls", "ols", "ridge", "epidish_rpc", "epidish_cp", "epidish_cbs",
-    "houseman_cp", "methylcc", "refactor", "episcore", "hitimed", "hibed",
-    "methylresolver"),
+  method = c("pgnnls", "ols", "ridge", "bvls", "lasso", "elastic_net", "epidish_rpc",
+    "epidish_cp", "epidish_cbs", "houseman_cp", "methylcc", "refactor", "episcore",
+    "hitimed", "hibed", "methylresolver"),
   sum_to_one = TRUE,
   min_probes = 50L,
   min_retention = 0.5,
@@ -22,7 +22,8 @@ deconvolve(
 
 \item{reference}{MethReference object or an adapter-specific reference.}
 
-\item{method}{Solver name.}
+\item{method}{Solver or adapter name. `bvls`, `lasso`, and `elastic_net`
+require suggested packages that are not installed automatically.}
 
 \item{sum_to_one}{Enforce compositional estimates.}
 
@@ -39,4 +40,19 @@ MethDeconvResult.
 }
 \description{
 Deconvolve methylation samples
+}
+\examples{
+reference_file <- system.file("extdata", "example_reference.tsv",
+                              package = "EpiDeconvHub")
+beta_file <- system.file("extdata", "example_beta.tsv",
+                         package = "EpiDeconvHub")
+reference_matrix <- as.matrix(utils::read.delim(reference_file,
+                                                 row.names = 1,
+                                                 check.names = FALSE))
+beta <- as.matrix(utils::read.delim(beta_file, row.names = 1,
+                                   check.names = FALSE))
+reference <- create_reference(reference_matrix, id = "example_reference",
+                              tissue = "synthetic")
+result <- deconvolve(beta, reference, method = "pgnnls", min_probes = 10)
+result$fractions
 }

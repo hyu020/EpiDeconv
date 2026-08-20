@@ -7,6 +7,12 @@
 #' @param harmonize Normalize EPIC v2 suffixes and collapse duplicate probes.
 #' @param duplicate_strategy Duplicate collapsing strategy.
 #' @return A MethReference object.
+#' @examples
+#' reference_matrix <- matrix(c(0.1, 0.8, 0.2, 0.7, 0.3, 0.6), nrow = 3,
+#'                            dimnames = list(
+#'                              paste0("cg", sprintf("%08d", 1:3)),
+#'                              c("cell_a", "cell_b")))
+#' create_reference(reference_matrix, id = "toy_reference", tissue = "synthetic")
 #' @export
 create_reference <- function(matrix, id, tissue, platform = "unknown", metadata = list(),
                              harmonize = TRUE,
