@@ -8,3 +8,4 @@
 ^\.Rprofile$
 ^\.git$
 ^\.gitignore$
+^tests/integration$

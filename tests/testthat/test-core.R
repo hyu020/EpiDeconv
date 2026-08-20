@@ -117,6 +117,33 @@ test_that("benchmark calibration influences runnable recommendations", {
   expect_true(all(diff(recommendations$rank) == 1L))
 })
 
+test_that("benchmark calibration can add runnable solver candidates", {
+  metrics <- data.frame(
+    method = c("pgnnls", "bvls", "elastic_net"),
+    rmse = c(.03, .01, .02)
+  )
+  model <- calibrate_recommender(metrics)
+  beta <- matrix(runif(200), nrow = 100,
+                 dimnames = list(paste0("cg", 1:100), c("S1", "S2")))
+  recommendations <- recommend_deconvolution(
+    beta, tissue = "blood", benchmark_model = model
+  )
+  expect_true(all(c("bvls", "elastic_net") %in% recommendations$method))
+  expect_equal(
+    recommendations$benchmark_error[recommendations$method == "bvls"], .01
+  )
+})
+
+test_that("frozen development recommender is bundled and labelled", {
+  model <- load_frozen_recommender()
+  expect_s3_class(model, "EpiDeconvRecommendationModel")
+  expect_equal(model$source_rows, 45L)
+  expect_identical(attr(model, "freeze")$seed, 20260821L)
+  expect_true(all(c("GSE167998", "GSE182379", "GSE77797", "GSE127824",
+                    "GSE180970") %in%
+                  attr(model, "freeze")$development_datasets))
+})
+
 test_that("context-specific recommendation calibration is used", {
   metrics <- data.frame(
     method = rep(c("pgnnls", "epidish_rpc"), 2),

@@ -174,6 +174,33 @@ calibrate_recommender <- function(metrics, error_metric = "rmse",
   ), class = "EpiDeconvRecommendationModel")
 }
 
+#' Load the frozen development recommender
+#'
+#' Loads the model calibrated on the five development cohorts used for the
+#' version 0.2 benchmark. The model ranks methods from development errors; it
+#' is not an external-validation result and may fall back to its global ranking
+#' when the requested context was absent from development data.
+#'
+#' @return An EpiDeconvRecommendationModel object.
+#' @examples
+#' model <- load_frozen_recommender()
+#' model$source_rows
+#' @export
+load_frozen_recommender <- function() {
+  path <- system.file(
+    "extdata", "recommender_model_v0.2_frozen.rds", package = "EpiDeconvHub"
+  )
+  if (!nzchar(path) || !file.exists(path)) {
+    stop("The frozen recommender resource is missing from this installation.",
+         call. = FALSE)
+  }
+  model <- readRDS(path)
+  if (!inherits(model, "EpiDeconvRecommendationModel")) {
+    stop("The bundled recommender resource is invalid.", call. = FALSE)
+  }
+  model
+}
+
 .recommendation_context_key <- function(data, columns) {
   if (!length(columns)) return(rep("global", nrow(data)))
   values <- as.data.frame(data[, columns, drop = FALSE], stringsAsFactors = FALSE)
@@ -226,6 +253,25 @@ recommend_deconvolution <- function(input, tissue = "unknown", tumour = FALSE,
         "Requires k; latent components are not labelled cell fractions.")
   }
   ans <- do.call(rbind, rows)
+  if (!is.null(benchmark_model)) {
+    if (!inherits(benchmark_model, "EpiDeconvRecommendationModel")) {
+      stop("benchmark_model must come from calibrate_recommender().", call. = FALSE)
+    }
+    calibrated_methods <- unique(as.character(benchmark_model$table$method))
+    missing_methods <- setdiff(calibrated_methods, ans$method)
+    if (length(missing_methods)) {
+      next_rank <- max(ans$rule_rank) + 1L
+      ans <- rbind(ans, data.frame(
+        method = missing_methods,
+        rule_rank = rep(next_rank, length(missing_methods)),
+        reason = rep("Candidate learned from the supplied development benchmark.",
+                     length(missing_methods)),
+        warning = rep("Use only when the benchmark context and reference are applicable.",
+                      length(missing_methods)),
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
   info <- list_methods()
   ans <- merge(ans, info[, c("method", "implemented", "dependency_installed", "runnable")],
                by = "method", all.x = TRUE, sort = FALSE)
@@ -234,9 +280,6 @@ recommend_deconvolution <- function(input, tissue = "unknown", tumour = FALSE,
   ans$benchmark_error <- NA_real_
   ans$benchmark_context <- NA_character_
   if (!is.null(benchmark_model)) {
-    if (!inherits(benchmark_model, "EpiDeconvRecommendationModel")) {
-      stop("benchmark_model must come from calibrate_recommender().", call. = FALSE)
-    }
     context_values <- as.list(stats::setNames(rep("unknown", length(benchmark_model$context_columns)),
                                               benchmark_model$context_columns))
     if ("tissue" %in% names(context_values)) context_values$tissue <- tissue

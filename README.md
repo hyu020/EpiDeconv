@@ -60,7 +60,10 @@ reference <- create_reference(reference_matrix,
                               platform = "unknown")
 
 check_compatibility(input, reference)
-recommend_deconvolution(input, tissue = "adult blood", reference = reference)
+recommend_deconvolution(
+  input, tissue = "adult blood", reference = reference,
+  benchmark_model = load_frozen_recommender()
+)
 
 fits <- deconvolve_many(input, reference,
                         methods = c("pgnnls", "ridge"), min_probes = 10)
