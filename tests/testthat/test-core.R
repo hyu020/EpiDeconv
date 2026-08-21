@@ -168,6 +168,8 @@ test_that("context-specific recommendation calibration is used", {
 test_that("method registry exposes executable runners and aliases", {
   registry <- list_methods(refresh_availability = FALSE)
   expect_identical(registry$runner[registry$method == "refactor"], "deconvolve")
+  expect_identical(registry$runner[registry$method == "houseman_idol"],
+                   "deconvolve_houseman_idat")
   expect_identical(registry$alias_of[registry$method == "houseman_cp"], "epidish_cp")
   expect_identical(registry$support_level[registry$method == "houseman_cp"], "alias")
   expect_false(registry$count_as_supported[registry$method == "houseman_cp"])
@@ -181,6 +183,15 @@ test_that("method registry exposes executable runners and aliases", {
   expect_error(deconvolve(matrix(.5, nrow = 60, ncol = 1,
                                  dimnames = list(paste0("cg", 1:60), "S1")),
                          method = "hitimed"), "tumour_type")
+})
+
+test_that("native Houseman workflow forbids implicit downloads by default", {
+  expected <- if (requireNamespace("FlowSorted.Blood.EPIC", quietly = TRUE)) {
+    "local referenceset is required"
+  } else {
+    "requires FlowSorted.Blood.EPIC"
+  }
+  expect_error(deconvolve_houseman_idat(tempdir()), expected)
 })
 
 test_that("hierarchical fitting uses a conditional residual", {
@@ -219,6 +230,27 @@ test_that("simulation preserves the caller RNG state", {
   state <- .Random.seed
   simulate_mixtures(ref, truth, noise_sd = .01, seed = 2)
   expect_identical(.Random.seed, state)
+})
+
+test_that("bootstrap interval calibration is explicit and only widens intervals", {
+  set.seed(61)
+  A <- matrix(runif(180), nrow = 60, ncol = 3,
+              dimnames = list(paste0("cg", 1:60), c("A", "B", "C")))
+  ref <- create_reference(A, "bootstrap-calibration", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth, noise_sd = .01, seed = 8)
+  raw <- bootstrap_deconvolution(input, ref, n_boot = 20, seed = 9,
+                                 engine = "R")
+  calibrated <- bootstrap_deconvolution(
+    input, ref, n_boot = 20, seed = 9, calibration_factor = 1.25,
+    engine = "R"
+  )
+  expect_equal(calibrated$calibration_factor, 1.25)
+  expect_true(all(calibrated$lower <= raw$lower + 1e-12))
+  expect_true(all(calibrated$upper >= raw$upper - 1e-12))
+  expect_error(bootstrap_deconvolution(input, ref, calibration_factor = .9),
+               "greater than or equal to 1")
 })
 
 test_that("bounded and penalized optional solvers return compositions", {

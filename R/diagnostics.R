@@ -91,16 +91,25 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
 #' @param n_boot Number of bootstrap replicates.
 #' @param conf Confidence level.
 #' @param seed Random seed.
+#' @param calibration_factor Optional multiplicative widening of interval
+#'   half-widths around the point estimate. The default, 1, is uncalibrated;
+#'   values above 1 must be justified using independent calibration data.
 #' @param ... Passed to `deconvolve()`.
 #' @return Point estimate, bootstrap array and interval matrices.
 #' @export
 bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
-                                    n_boot = 200L, conf = 0.95, seed = 1L, ...) {
+                                    n_boot = 200L, conf = 0.95, seed = 1L,
+                                    calibration_factor = 1, ...) {
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   n_boot <- as.integer(n_boot)
   if (n_boot < 2L) stop("n_boot must be at least 2.", call. = FALSE)
   if (!is.finite(conf) || conf <= 0 || conf >= 1) stop("conf must lie in (0, 1).", call. = FALSE)
+  if (length(calibration_factor) != 1L || !is.finite(calibration_factor) ||
+      calibration_factor < 1) {
+    stop("calibration_factor must be one finite value greater than or equal to 1.",
+         call. = FALSE)
+  }
   point <- deconvolve(input, reference, method = method, ...)
   probes <- point$common_probes
   seed <- as.integer(seed)
@@ -147,7 +156,14 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   }
   lower <- apply(draws, c(1L, 2L), quantile_or_na, probability = alpha)
   upper <- apply(draws, c(1L, 2L), quantile_or_na, probability = 1 - alpha)
+  if (calibration_factor > 1) {
+    half_width <- (upper - lower) / 2
+    center <- (upper + lower) / 2
+    lower <- pmax(0, center - calibration_factor * half_width)
+    upper <- pmin(1, center + calibration_factor * half_width)
+  }
   structure(list(point = point, draws = draws, lower = lower, upper = upper,
                  conf = conf, method = method, n_success = n_success,
+                 calibration_factor = calibration_factor,
                  failures = failures), class = "MethDeconvBootstrap")
 }

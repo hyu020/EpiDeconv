@@ -52,11 +52,19 @@
   dependency = c("bvls", "glmnet", "glmnet"), implemented = TRUE,
   stringsAsFactors = FALSE
 ))
+.method_registry <- rbind(.method_registry, data.frame(
+  method = "houseman_idol", family = "Houseman/IDOL", labelled = TRUE,
+  reference_required = TRUE, tumour_specific = FALSE,
+  integration = "native_idat_adapter", dependency = "FlowSorted.Blood.EPIC",
+  implemented = TRUE, stringsAsFactors = FALSE
+))
 .method_registry$runner <- NA_character_
 .method_registry$runner[.method_registry$method %in%
   c("pgnnls", "ridge", "ols", "epidish_rpc", "epidish_cp", "epidish_cbs",
     "houseman_cp", "methylcc", "hitimed", "hibed", "methylresolver",
     "episcore", "refactor", "bvls", "lasso", "elastic_net")] <- "deconvolve"
+.method_registry$runner[.method_registry$method == "houseman_idol"] <-
+  "deconvolve_houseman_idat"
 .method_registry$alias_of <- NA_character_
 .method_registry$alias_of[.method_registry$method == "houseman_cp"] <- "epidish_cp"
 .method_registry$support_level <- ifelse(

@@ -20,7 +20,7 @@ Imports: Rcpp, stats
 LinkingTo: Rcpp, RcppArmadillo
 Suggests: AnnotationHub, bvls, EpiDISH, EpiSCORE, ExperimentHub, glmnet,
     HiBED, HiTIMED,
-    FlowSorted.Blood.450k, methylCC, MethylResolver, minfi, TCA,
+    FlowSorted.Blood.450k, FlowSorted.Blood.EPIC, methylCC, MethylResolver, minfi, TCA,
     SummarizedExperiment,
     testthat (>= 3.0.0), knitr, rmarkdown
 Config/testthat/edition: 3

@@ -156,3 +156,67 @@ deconvolve_idat <- function(path, reference,
   structure(list(preprocessing = prep, results = fits),
             class = "MethIDATDeconvolution")
 }
+
+#' Native FlowSorted/Houseman IDAT workflow
+#'
+#' Runs the IDOL-enabled `estimateCellCounts2()` workflow on an IDAT directory.
+#' Its reference RGChannelSet is not redistributed by EpiDeconvHub. To keep
+#' execution reproducible, pass a locally cached `referenceset`; runtime
+#' ExperimentHub retrieval occurs only when `allow_download = TRUE`.
+#'
+#' @param path Directory containing paired IDAT files.
+#' @param referenceset Optional local FlowSorted reference RGChannelSet.
+#' @param allow_download Permit the upstream function to retrieve its reference
+#'   from ExperimentHub when `referenceset` is NULL.
+#' @param composite_cell_type Composite tissue passed upstream.
+#' @param process_method Upstream preprocessing method.
+#' @param probe_select Upstream probe-selection mode.
+#' @param cell_types Cell types returned by the upstream method.
+#' @param reference_platform Platform of the upstream reference.
+#' @param cache_dir Directory used to stage compressed IDAT files.
+#' @param ... Additional arguments passed to `estimateCellCounts2()`.
+#' @return A MethNativeDeconvResult containing cell-by-sample estimates and the
+#'   original upstream result.
+#' @export
+deconvolve_houseman_idat <- function(
+    path, referenceset = NULL, allow_download = FALSE,
+    composite_cell_type = "Blood", process_method = "preprocessNoob",
+    probe_select = "IDOL",
+    cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
+    reference_platform = "IlluminaHumanMethylationEPIC",
+    cache_dir = tempfile("epideconvhub_houseman_idat_"), ...) {
+  if (!requireNamespace("FlowSorted.Blood.EPIC", quietly = TRUE)) {
+    stop("deconvolve_houseman_idat() requires FlowSorted.Blood.EPIC.",
+         call. = FALSE)
+  }
+  if (is.null(referenceset) && !isTRUE(allow_download)) {
+    stop(
+      "A local referenceset is required unless allow_download = TRUE. ",
+      "This prevents an implicit ExperimentHub network request.",
+      call. = FALSE
+    )
+  }
+  rg <- read_idat(path, cache_dir = cache_dir)
+  start <- proc.time()[[3L]]
+  upstream <- FlowSorted.Blood.EPIC::estimateCellCounts2(
+    rgSet = rg, compositeCellType = composite_cell_type,
+    processMethod = process_method, probeSelect = probe_select,
+    cellTypes = cell_types, referencePlatform = reference_platform,
+    referenceset = referenceset, returnAll = FALSE, ...
+  )
+  runtime <- proc.time()[[3L]] - start
+  estimates <- t(as.matrix(upstream))
+  if (!length(estimates) || is.null(rownames(estimates)) ||
+      is.null(colnames(estimates))) {
+    stop("The upstream Houseman workflow returned an invalid estimate matrix.",
+         call. = FALSE)
+  }
+  structure(list(
+    estimates = estimates, method = "houseman_idol",
+    backend = "FlowSorted.Blood.EPIC::estimateCellCounts2",
+    backend_version = as.character(utils::packageVersion("FlowSorted.Blood.EPIC")),
+    runtime_seconds = runtime, platform = reference_platform,
+    process_method = process_method, probe_select = probe_select,
+    upstream_result = upstream, call = match.call()
+  ), class = "MethNativeDeconvResult")
+}

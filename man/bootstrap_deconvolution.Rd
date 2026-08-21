@@ -11,6 +11,7 @@ bootstrap_deconvolution(
   n_boot = 200L,
   conf = 0.95,
   seed = 1L,
+  calibration_factor = 1,
   ...
 )
 }
@@ -26,6 +27,10 @@ bootstrap_deconvolution(
 \item{conf}{Confidence level.}
 
 \item{seed}{Random seed.}
+
+\item{calibration_factor}{Optional multiplicative widening of interval
+half-widths around the point estimate. The default, 1, is uncalibrated;
+values above 1 must be justified using independent calibration data.}
 
 \item{...}{Passed to `deconvolve()`.}
 }
