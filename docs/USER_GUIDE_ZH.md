@@ -2,6 +2,68 @@
 
 本指南面向第一次使用 EpiDeconvHub 的用户，重点不是“让函数跑完”，而是得到可审计、不会因求解器细节而误用的甲基化细胞组成结果。示例以 Illumina 450K 脐带血 Beta 矩阵为例；成人血液、肿瘤或其他组织必须换成匹配的参考矩阵和组织参数。
 
+## 先选择你的入口
+
+如果你第一次接触R，请先判断自己手里的文件：
+
+| 你手里的数据 | 从哪里开始 | 最短路径 |
+|---|---|---|
+| `.csv`、`.tsv`、`.txt` Beta矩阵 | 第2步 | 读表 → `read_methylation()` → 创建参考 → 反卷积 |
+| `.rds` Beta矩阵 | 第2步 | `readRDS()` → `read_methylation()` |
+| `.rda`/`.RData` | 第2步 | 隔离环境`load()` → 找到Beta矩阵 |
+| 成对`_Red.idat`/`_Grn.idat` | 第15步 | `read_idat()` → `preprocess_idat()` → 反卷积 |
+| 已经是`RGChannelSet`等对象 | 第15步 | `preprocess_idat()`或专用适配器 |
+| 没有参考矩阵 | 第16步 | 只能选择有内部参考的适配器，或运行未标注的ReFACTor |
+
+## 第一次运行前：建立项目文件夹
+
+不要把输出散落在桌面。下面的代码只需要修改第一行：
+
+```r
+project_dir <- "data/input.tsv"
+
+dir.create(project_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(file.path(project_dir, "input"), showWarnings = FALSE)
+dir.create(file.path(project_dir, "reference"), showWarnings = FALSE)
+dir.create(file.path(project_dir, "results"), showWarnings = FALSE)
+dir.create(file.path(project_dir, "logs"), showWarnings = FALSE)
+setwd(project_dir)
+
+getwd()
+list.files()
+```
+
+Windows路径建议使用`data/input.tsv`或`data/input.tsv`，不要写成单反斜杠。正式分析开始后，固定输入文件、参考版本和输出目录，不要边看结果边替换样本。
+
+## 你需要理解的四个对象
+
+| 对象 | 最常见变量名 | 方向 | 用途 |
+|---|---|---|---|
+| 原始Beta矩阵 | `beta` | CpG × 样本 | 0到1的DNA甲基化水平 |
+| 标准输入 | `input` | 内含`input$beta` | `read_methylation()`验证后的对象 |
+| 参考对象 | `reference` | 内含CpG × 细胞类型矩阵 | `create_reference()`生成 |
+| 结果对象 | `fit` | `fit$estimates`为细胞类型 × 样本 | 保存比例、残差、收敛和诊断 |
+
+如果后面的代码报“行名不匹配”，首先检查是不是把矩阵转置错了，而不是立刻降低质量阈值。
+
+## 初学者运行规则
+
+1. 一次只运行一个代码块；出现红色错误先停止，不要继续粘贴后面的代码。
+2. 每生成一个对象就运行`class()`、`dim()`或`str()`检查。
+3. R区分大小写：`beta`、`Beta`和`BETA`是三个对象。
+4. `#`后面的文字是注释，不会执行。
+5. `<-`表示“把右边结果保存到左边名字”；不要漏掉左边对象。
+6. 函数帮助可用`?函数名`，参数列表可用`args()`：
+
+```r
+?deconvolve
+args(deconvolve)
+str(input, max.level = 1)
+str(reference, max.level = 1)
+```
+
+如果报`could not find function`，先确认已经运行`library(EpiDeconvHub)`；如果报`there is no package called ...`，安装报错中点名的可选依赖。
+
 ## 第0步：明确输入和适用范围
 
 EpiDeconvHub 接受：
@@ -20,7 +82,7 @@ install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
   ref = "main",
-  dependencies = TRUE,
+  dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
@@ -32,7 +94,32 @@ install.packages("EpiDeconvHub_0.2.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
-Windows 从源码安装需要与 R 版本匹配的 Rtools。EpiDISH 方法及其参考数据需要另装 `EpiDISH`；BVLS、lasso 和 elastic-net 等也依赖相应建议包。
+Windows 从源码安装需要与 R 版本匹配的 Rtools。先在R中检查：
+
+```r
+Sys.which("make")
+if (!requireNamespace("pkgbuild", quietly = TRUE)) install.packages("pkgbuild")
+pkgbuild::has_build_tools(debug = TRUE)
+```
+
+只安装你准备使用的可选后端。Bioconductor依赖和CRAN依赖的典型安装方式如下：
+
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+  install.packages("BiocManager")
+}
+
+# EpiDISH方法
+BiocManager::install("EpiDISH")
+
+# 可选约束/正则求解器
+install.packages(c("bvls", "glmnet"))
+
+# IDAT工作流
+BiocManager::install("minfi")
+```
+
+HiTIMED、HiBED、EpiSCORE、methylCC和MethylResolver的安装来源可能不是CRAN；按其上游项目说明安装，不要假装“登记了”就代表本机能运行。
 
 安装后记录版本并检查当前环境真正能运行的方法：
 
@@ -49,7 +136,41 @@ method_table[method_table$runnable %in% TRUE,
 
 不要把登记的方法数量当作独立且可运行的算法数量；部分名称是别名，部分方法需要额外依赖或专用输入。
 
-## 第2步：安全加载 `.rda` 数据
+## 第2步：按文件类型安全加载数据
+
+先根据文件类型选择一种读取方式。TSV/TXT第一列是CpG ID时：
+
+```r
+beta_file <- "input/beta_matrix.tsv"
+beta <- as.matrix(utils::read.delim(
+  beta_file,
+  row.names = 1,
+  check.names = FALSE
+))
+storage.mode(beta) <- "double"
+```
+
+CSV第一列是CpG ID时：
+
+```r
+beta_file <- "input/beta_matrix.csv"
+beta <- as.matrix(utils::read.csv(
+  beta_file,
+  row.names = 1,
+  check.names = FALSE
+))
+storage.mode(beta) <- "double"
+```
+
+RDS通常最简单，但必须先查看对象类型：
+
+```r
+obj <- readRDS("input/beta_matrix.rds")
+class(obj)
+dim(obj)
+
+beta <- if (is.matrix(obj)) obj else as_beta_matrix(obj)
+```
 
 不要直接把未知 `.rda` 加载到全局环境。先加载到隔离环境：
 
@@ -61,6 +182,16 @@ loaded <- load(data_file, envir = e)
 stopifnot(all(c("data.beta", "data.pheno") %in% loaded))
 beta <- e$data.beta
 pheno <- e$data.pheno
+```
+
+不知道`.rda`里对象名时，不要猜：
+
+```r
+loaded
+lapply(loaded, function(nm) {
+  obj <- get(nm, envir = e)
+  list(class = class(obj), dim = dim(obj))
+})
 ```
 
 如只做快速冒烟测试，可在所有检查之前同步截取样本：
@@ -451,3 +582,703 @@ latent_fit <- estimate_refactor(beta, k = 5L)
 | OOR P值为NA | 检查`calibration_status`；提供兼容独立校准分布，否则只描述原始分数 |
 | CBS bootstrap耗时很长 | 使用进度/ETA并保持`reuse_cbs_nu = TRUE`；先用20次测时 |
 | 结果看似合理但没有真值 | 明确写为未验证估计，不能声称准确 |
+
+# 附录A：全部导出函数、参数和可选项
+
+这一部分是面向初学者的API字典。`必填`表示调用时必须提供；“默认值”是省略参数时包实际采用的值。函数还有`...`时，只会把参数传给指定后端；不要把不属于该后端的参数混进去。
+
+## A1. 输入、探针和参考矩阵
+
+### `read_methylation()`：建立标准输入
+
+```r
+read_methylation(
+  x,
+  platform = NULL,
+  metadata = NULL,
+  harmonize = TRUE,
+  duplicate_strategy = c("mean", "median")
+)
+```
+
+| 参数 | 可选项/默认值 | 菜鸟解释 |
+|---|---|---|
+| `x` | 必填；数值Beta矩阵或支持的Bioconductor对象 | 矩阵必须是CpG行、样本列，有限值在0到1之间 |
+| `platform` | `NULL`自动推断；也可写`"450K"`、`"EPICv1"`、`"EPICv2"`、`"unknown"` | 已知芯片时建议明确填写 |
+| `metadata` | `NULL`；或样本×变量的`data.frame` | 行名必须能按样本名排列 |
+| `harmonize` | `TRUE`或`FALSE`；默认`TRUE` | 是否规范EPIC v2后缀并合并重复探针 |
+| `duplicate_strategy` | `"mean"`或`"median"`；默认`"mean"` | 重复探针Beta值的合并方式 |
+
+返回`MethArrayInput`。常用字段是`input$beta`、`input$platform`、`input$metadata`和`input$probe_harmonization`。
+
+### `as_beta_matrix()`：取出Beta矩阵
+
+```r
+as_beta_matrix(x)
+```
+
+`x`是标准输入、支持的Bioconductor对象或已有矩阵。无可选参数，返回普通数值矩阵。它不会替你选择参考或反卷积。
+
+### `detect_platform()`：根据探针ID猜芯片
+
+```r
+detect_platform(x)
+```
+
+`x`可以是矩阵或探针ID向量。无可选参数，返回`"450K"`、`"EPICv1"`、`"EPICv2"`或`"unknown"`。这是启发式判断；已知实验平台优先相信样本表和芯片记录。
+
+### `normalize_probe_ids()`：去除EPIC v2设计后缀
+
+```r
+normalize_probe_ids(ids)
+```
+
+`ids`是字符型探针ID。函数仅去除末尾类似`_TC21`的设计后缀，不会修改任意字符串中间的内容。
+
+### `harmonize_probes()`：合并重复探针
+
+```r
+harmonize_probes(
+  beta,
+  strategy = c("mean", "median", "min", "best_detection"),
+  detection_p = NULL,
+  normalize_ids = TRUE
+)
+```
+
+| 参数 | 全部选项 | 说明 |
+|---|---|---|
+| `beta` | 必填，CpG×样本矩阵 | 要整理的矩阵 |
+| `strategy` | `"mean"`、`"median"`、`"min"`、`"best_detection"` | 平均、中位数、最小值，或按检测P值选择最好设计 |
+| `detection_p` | 默认`NULL`；与Beta同维矩阵 | `best_detection`必须提供；检测P值合并常用`min` |
+| `normalize_ids` | `TRUE`/`FALSE`，默认`TRUE` | 是否先运行探针ID规范化 |
+
+### `create_reference()`：建立参考对象
+
+```r
+create_reference(
+  matrix, id, tissue,
+  platform = "unknown",
+  metadata = list(),
+  harmonize = TRUE,
+  duplicate_strategy = c("mean", "median")
+)
+```
+
+| 参数 | 可选项/默认值 | 说明 |
+|---|---|---|
+| `matrix` | 必填，CpG×细胞类型 | 列名必须是唯一细胞名称 |
+| `id` | 必填，非空字符串 | 建议包含来源和版本，例如`"EpiDISH_Blood_2026-08"` |
+| `tissue` | 必填，组织描述 | 例如`"adult blood"`、`"BRCA tumour"` |
+| `platform` | 默认`"unknown"`；可为一个或多个平台标签 | 声明参考兼容平台 |
+| `metadata` | 默认空`list()` | DOI、论文、下载日期、文件哈希、预处理方法等来源信息 |
+| `harmonize` | 默认`TRUE` | 是否规范并合并重复探针 |
+| `duplicate_strategy` | `"mean"`或`"median"` | 参考重复行的合并方法 |
+
+### `check_compatibility()`：运行前兼容性检查
+
+```r
+check_compatibility(
+  input, reference,
+  min_probes = 50L,
+  min_retention = 0.5
+)
+```
+
+| 参数 | 合法范围 | 说明 |
+|---|---|---|
+| `input` | 必填 | Beta矩阵或`MethArrayInput` |
+| `reference` | 必填 | `MethReference` |
+| `min_probes` | 正整数；默认50 | 最少共同探针数 |
+| `min_retention` | 0到1；默认0.5 | 至少保留参考探针的比例 |
+
+返回值包括`compatible`、`reasons`、`common_probes`、`n_common`、`retention`和`platform_ok`。
+
+## A2. 方法清单和推荐器
+
+### `list_methods()`
+
+```r
+list_methods(refresh_availability = TRUE)
+```
+
+`refresh_availability = TRUE`会实际检查可选依赖；`FALSE`只看登记信息，速度更快。重要列包括`implemented`、`support_level`、`alias_of`、`independent_backend`、`dependency_installed`和`runnable`。
+
+### `method_support_summary()`
+
+```r
+method_support_summary(refresh_availability = TRUE)
+```
+
+参数选项与`list_methods()`相同，返回去重后的登记数、支持数、独立后端数和当前可运行数。
+
+### `method_info()`
+
+```r
+method_info(method)
+```
+
+`method`必须是`list_methods()$method`中的单个名称。无其他选项。用它确认某个名字是独立算法、别名、仅文献登记还是外部服务。
+
+### `load_frozen_recommender()`
+
+```r
+model <- load_frozen_recommender()
+```
+
+无参数。加载0.2开发数据冻结的推荐模型；它不是外部验证真值。
+
+### `calibrate_recommender()`
+
+```r
+calibrate_recommender(
+  metrics,
+  error_metric = "rmse",
+  context_columns = intersect(
+    c("tissue", "platform", "resolution"), names(metrics)
+  )
+)
+```
+
+| 参数 | 可选项 | 说明 |
+|---|---|---|
+| `metrics` | 必填`data.frame` | 至少包含`method`和误差列 |
+| `error_metric` | 默认`"rmse"`；可换成表内其他“越小越好”的列 | 例如`"mae"` |
+| `context_columns` | 默认自动选`tissue`、`platform`、`resolution`中存在的列；也可`character()` | 定义分层应用情境 |
+
+### `recommend_deconvolution()`
+
+```r
+recommend_deconvolution(
+  input,
+  tissue = "unknown",
+  tumour = FALSE,
+  high_resolution = FALSE,
+  reference = NULL,
+  benchmark_model = NULL
+)
+```
+
+| 参数 | 全部选项/默认值 | 说明 |
+|---|---|---|
+| `input` | 必填 | 输入对象或Beta矩阵 |
+| `tissue` | 默认`"unknown"`；自由文本 | 规则识别`cord/placenta/newborn`、`blood/leuk/PBMC`等关键词 |
+| `tumour` | `TRUE`/`FALSE`，默认`FALSE` | 是否为肿瘤组织 |
+| `high_resolution` | `TRUE`/`FALSE`，默认`FALSE` | 是否优先更细免疫亚群 |
+| `reference` | 默认`NULL`；或`MethReference` | 提供后会加入参考兼容性门控 |
+| `benchmark_model` | 默认`NULL`；或推荐模型 | 可传`load_frozen_recommender()`或`calibrate_recommender()`结果 |
+
+## A3. 核心反卷积函数
+
+### `deconvolve()`：统一主入口
+
+```r
+deconvolve(
+  input,
+  reference = NULL,
+  method = "pgnnls",
+  sum_to_one = TRUE,
+  min_probes = 50L,
+  min_retention = 0.5,
+  engine = c("auto", "R", "cpp"),
+  coefficient_policy = c("auto", "raw", "truncate", "simplex"),
+  ...
+)
+```
+
+`method`全部可选名称如下：
+
+| 方法值 | 类型 | 重要说明 |
+|---|---|---|
+| `"pgnnls"` | 原生非负/单纯形求解器 | 推荐的快速约束基线 |
+| `"ols"` | 无约束最小二乘 | 可产生负数，只作敏感性分析 |
+| `"ridge"` | 岭回归 | 可产生负数；`...`可设`lambda` |
+| `"bvls"` | 有界最小二乘 | 需要`bvls`包 |
+| `"lasso"` | 非负lasso | 需要`glmnet` |
+| `"elastic_net"` | 非负弹性网 | 需要`glmnet` |
+| `"epidish_rpc"` | EpiDISH RPC | 需要`EpiDISH` |
+| `"epidish_cp"` | EpiDISH CP | 0.2.1支持组成闭合 |
+| `"epidish_cbs"` | EpiDISH CBS | 较慢，可调`nu.v` |
+| `"houseman_cp"` | `epidish_cp`别名 | 不得重复计数 |
+| `"methylcc"` | methylCC适配器 | 通常建议直接调用`deconvolve_methylcc()` |
+| `"refactor"` | ReFACTor潜在成分 | 必须给`k`；不是命名细胞比例 |
+| `"episcore"` | EpiSCORE | 需要基因级参考 |
+| `"hitimed"` | HiTIMED | 必须给`tumour_type` |
+| `"hibed"` | HiBED | 脑组织专用 |
+| `"methylresolver"` | MethylResolver | 肿瘤混合物适配器 |
+
+其他主参数：
+
+| 参数 | 全部选项/范围 | 说明 |
+|---|---|---|
+| `reference` | 默认`NULL`；多数方法必须为`MethReference` | 专用适配器可能使用内部或不同格式参考 |
+| `sum_to_one` | `TRUE`/`FALSE`；默认`TRUE` | 是否要求组成和为1 |
+| `min_probes` | 正整数；默认50 | 共同探针下限 |
+| `min_retention` | 0到1；默认0.5 | 参考保留下限 |
+| `engine` | `"auto"`、`"R"`、`"cpp"` | `cpp`只用于无缺失的pGNNLS；`auto`优先C++ |
+| `coefficient_policy` | `"auto"`、`"raw"`、`"truncate"`、`"simplex"` | 自动/原始/负值截零/投影到非负且和为1；原始值保存在`raw_estimates` |
+
+`...`的全部包内已知选项：
+
+| 方法 | `...`参数 | 默认/范围 |
+|---|---|---|
+| pGNNLS | `tol`、`max_iter` | `1e-8`、`5000L`；容差必须>0，迭代数为正整数 |
+| ridge | `lambda` | 默认`1e-6`，非负数 |
+| BVLS | `lower`、`upper` | 默认0和1；可为标量或每个细胞一个值 |
+| lasso/elastic-net | `lambda`、`nfolds` | `lambda = NULL`时交叉验证；`nfolds = 5L`且至少3 |
+| EpiDISH三种方法 | `maxit`、`nu.v`、`constraint`、`backend_verbose` | 50；`c(0.25,0.5,0.75)`；`"equality"`或`"inequality"`；默认不显示后端输出 |
+| HiTIMED | `tumour_type`、`layer`、`tissue_type` | 肿瘤代码；1到6；默认`"tumor"` |
+| HiBED | `layer` | 1或2，默认2 |
+| ReFACTor | `k`、`sparsity`、`covariates`及TCA选项 | `k`必填；默认500个CpG；协变量默认NULL |
+| MethylResolver | `alpha`、`absolute`及上游选项 | `seq(0.5,0.9,0.05)`；默认FALSE |
+| EpiSCORE | `array_type`、`preaggregated`、`use_weights`、`weight_threshold` | 见专用函数章节 |
+| methylCC | `find_dmrs_object`、`demo`及`methylCC::estimatecc()`选项 | 版本依赖；优先直接调用专用函数 |
+
+最重要的返回字段：`estimates`、`raw_estimates`、`method`、`reference_id`、`common_probes`、`probe_retention`、`residual_rmse`、`convergence`、`runtime_seconds`和`diagnostics`。
+
+### `deconvolve_many()`：一次跑多个方法
+
+```r
+deconvolve_many(
+  input,
+  reference = NULL,
+  methods = c("pgnnls", "ols", "ridge", "epidish_rpc"),
+  continue_on_error = TRUE,
+  method_args = list(),
+  ...
+)
+```
+
+| 参数 | 选项 | 说明 |
+|---|---|---|
+| `methods` | 一个或多个`deconvolve()`方法名 | 不要同时放`epidish_cp`和其别名`houseman_cp` |
+| `continue_on_error` | `TRUE`/`FALSE`；默认`TRUE` | TRUE会把失败保存为`MethDeconvFailure`，其他方法继续 |
+| `method_args` | 命名`list()` | 每种方法的专属参数 |
+| `...` | 共同参数 | 传给所有方法，例如`min_probes` |
+
+```r
+fits <- deconvolve_many(
+  input, reference,
+  methods = c("pgnnls", "ridge", "epidish_cbs"),
+  method_args = list(
+    pgnnls = list(tol = 1e-8, max_iter = 10000L),
+    ridge = list(lambda = 1e-4),
+    epidish_cbs = list(nu.v = c(0.25, 0.5, 0.75))
+  ),
+  min_probes = 50L
+)
+```
+
+### `select_best_result()`：带硬门控选结果
+
+```r
+select_best_result(
+  results,
+  recommendations = NULL,
+  tie_band = 0.05,
+  min_probe_retention = 0.5,
+  severe_oor_methods = character()
+)
+```
+
+| 参数 | 默认/范围 | 说明 |
+|---|---|---|
+| `results` | 必填，命名结果列表 | 通常来自`deconvolve_many()` |
+| `recommendations` | `NULL`或推荐表 | 提供时结合开发误差排名 |
+| `tie_band` | 非负数，默认0.05 | 开发误差接近多少算“近似并列” |
+| `min_probe_retention` | 0到1，默认0.5 | 低于此值不可入选 |
+| `severe_oor_methods` | 默认空字符向量 | 外部校准判为严重OOR的方法名；这些方法不可入选 |
+
+如果没有方法通过收敛、组成合法性、兼容性、保留率和OOR门控，函数会弃权，而不是硬选一个。
+
+### `project_simplex()`：数值投影工具
+
+```r
+project_simplex(x, z = 1)
+```
+
+`x`必须是有限数值向量；`z`是目标总和，默认1且必须>0。输出非负且和为`z`。这只是数学后处理，不会把错误参考变正确。
+
+## A4. 诊断、不确定性和报告
+
+### `diagnose_deconvolution()`
+
+```r
+diagnose_deconvolution(result, reference)
+```
+
+两个参数都必填，无可选项。返回参考条件数、VIF、组成和误差、负值比例、最小估计、残差、队列相对OOR Z分数及警告。
+
+### `diagnose_oor()`
+
+```r
+diagnose_oor(input, result, reference, calibration = NULL)
+```
+
+| 参数 | 选项 | 说明 |
+|---|---|---|
+| `input`、`result`、`reference` | 必填 | 必须来自同一拟合流程 |
+| `calibration` | 默认`NULL`；或有限数值向量 | 相同平台、预处理、参考和评分流程的独立在参考范围OOR分数 |
+
+无校准时原始`oor_score`仍有效，但`empirical_upper_p`为NA。经验P使用有限样本修正`(1 + 大于等于观察分数的校准个数)/(n + 1)`。
+
+### `bootstrap_deconvolution()`
+
+```r
+bootstrap_deconvolution(
+  input, reference,
+  method = "pgnnls",
+  n_boot = 200L,
+  conf = 0.95,
+  seed = 1L,
+  calibration_factor = 1,
+  progress = interactive(),
+  progress_every = NULL,
+  reuse_cbs_nu = TRUE,
+  ...
+)
+```
+
+| 参数 | 全部选项/范围 | 说明 |
+|---|---|---|
+| `method` | `deconvolve()`支持的方法；默认pGNNLS | CBS通常最慢 |
+| `n_boot` | 至少2；默认200 | 正式论文应预先规定重复数 |
+| `conf` | 0到1之间；默认0.95 | 分位数区间水平 |
+| `seed` | 单个整数；默认1 | 复现抽样 |
+| `calibration_factor` | ≥1；默认1 | 外部验证支持时才可扩大区间；不能随意调 |
+| `progress` | `TRUE`、`FALSE`或回调函数；默认交互环境显示 | 回调收到completed、total、percent、elapsed、ETA、failures、method |
+| `progress_every` | `NULL`自动约每1%报告；或正整数 | 每多少次重复报告一次 |
+| `reuse_cbs_nu` | `TRUE`/`FALSE`；默认`TRUE` | CBS是否复用点估计选择的nu |
+| `...` | 所有`deconvolve()`参数 | 例如`min_probes`、`engine`、方法专属参数 |
+
+返回`point`、`draws`、`lower`、`upper`、`n_success`、`failures`、`runtime_seconds`和`reused_cbs_nu`。
+
+### `write_qc_report()`
+
+```r
+write_qc_report(
+  result, reference, file,
+  input = NULL,
+  recommendations = NULL,
+  title = "EpiDeconvHub quality-control report"
+)
+```
+
+`result`、`reference`、`file`必填；`input`可选，提供后报告包含尺度无关OOR；`recommendations`可选；`title`可换成任意非空标题。输出是自包含HTML路径。
+
+## A5. IDAT和原生Houseman/IDOL流程
+
+### `read_idat()`
+
+```r
+read_idat(
+  path,
+  recursive = TRUE,
+  decompress = TRUE,
+  cache_dir = tempfile("epideconvhub_idat_"),
+  extended = TRUE
+)
+```
+
+| 参数 | 选项 | 说明 |
+|---|---|---|
+| `path` | 必填目录 | 包含唯一配对的Red/Grn IDAT |
+| `recursive` | TRUE/FALSE，默认TRUE | 是否搜索子目录 |
+| `decompress` | TRUE/FALSE，默认TRUE | `.idat.gz`是否解压暂存；压缩输入不能设FALSE |
+| `cache_dir` | 默认临时目录；可指定持久目录 | 解压/暂存位置 |
+| `extended` | TRUE/FALSE，默认TRUE | 传给`minfi::read.metharray.exp()` |
+
+### `preprocess_idat()`
+
+```r
+preprocess_idat(
+  rg,
+  method = c("noob", "funnorm", "raw"),
+  detection_cutoff = 0.01,
+  filter_failed = TRUE
+)
+```
+
+| 参数 | 全部选项 | 说明 |
+|---|---|---|
+| `rg` | 必填RGChannelSet | 通常来自`read_idat()` |
+| `method` | `"noob"`、`"funnorm"`、`"raw"` | noob背景校正、功能归一化、原始预处理 |
+| `detection_cutoff` | 0到1，默认0.01 | 检测P阈值 |
+| `filter_failed` | TRUE/FALSE，默认TRUE | 是否把检测失败Beta置NA |
+
+返回`input`、`detection_p`、`detection_p_raw`、`qc`、`processed`、`preprocessing`、`detection_cutoff`和芯片注释。
+
+### `deconvolve_idat()`
+
+```r
+deconvolve_idat(
+  path, reference,
+  methods = c("pgnnls", "epidish_rpc", "epidish_cp"),
+  preprocessing = c("noob", "funnorm", "raw"),
+  ...
+)
+```
+
+`path`和`reference`必填；`methods`接受`deconvolve_many()`方法名；`preprocessing`三选一；`...`全部传给`deconvolve_many()`。
+
+### `deconvolve_houseman_idat()`
+
+```r
+deconvolve_houseman_idat(
+  path,
+  referenceset = NULL,
+  allow_download = FALSE,
+  composite_cell_type = "Blood",
+  process_method = "preprocessNoob",
+  probe_select = "IDOL",
+  cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
+  reference_platform = "IlluminaHumanMethylationEPIC",
+  cache_dir = tempfile("epideconvhub_houseman_idat_"),
+  ...
+)
+```
+
+| 参数 | 默认/选项 | 说明 |
+|---|---|---|
+| `referenceset` | 默认NULL | 推荐传本地FlowSorted参考RGChannelSet |
+| `allow_download` | 默认FALSE | 仅明确允许ExperimentHub联网时设TRUE |
+| `composite_cell_type` | 默认`"Blood"` | 传上游复合组织类型 |
+| `process_method` | 默认`"preprocessNoob"` | 上游支持的预处理名称 |
+| `probe_select` | 默认`"IDOL"` | 上游支持的探针选择模式 |
+| `cell_types` | 默认六类血细胞 | 可按上游参考支持范围修改 |
+| `reference_platform` | 默认EPIC完整平台名 | 必须与参考集一致 |
+| `cache_dir` | 默认临时目录 | 压缩IDAT暂存目录 |
+| `...` | 上游`estimateCellCounts2()`参数 | 版本依赖；先查看该函数帮助 |
+
+## A6. 组织专用和无参考适配器
+
+### `deconvolve_methylcc()`与`prepare_methylcc_dmrs()`
+
+```r
+deconvolve_methylcc(object, ...)
+prepare_methylcc_dmrs(cache_file = NULL, overwrite = FALSE)
+```
+
+`object`必须是methylCC支持的`RGChannelSet`、`GenomicMethylSet`或`BSseq`。`...`传给`methylCC::estimatecc()`；常用`find_dmrs_object`传预计算模型，或`demo = TRUE`使用上游演示模式。`prepare_methylcc_dmrs()`的`cache_file`是可选RDS路径，`overwrite`控制是否重建。默认模型需要methylCC、minfi和FlowSorted.Blood.450k。
+
+### `estimate_refactor()`
+
+```r
+estimate_refactor(
+  input, k,
+  sparsity = 500L,
+  covariates = NULL,
+  ...
+)
+```
+
+`k`是正整数潜在来源数，必须预先决定；`sparsity`是选取信号CpG数量；`covariates`为样本×协变量矩阵；`...`传给`TCA::refactor()`。输出`scores`和`loadings`没有细胞类型标签。
+
+### `deconvolve_hitimed()`
+
+```r
+deconvolve_hitimed(
+  input, tumour_type,
+  layer = 6L,
+  tissue_type = "tumor"
+)
+```
+
+`tumour_type`是HiTIMED支持的单个TCGA式肿瘤代码，例如`"BRCA"`；`layer`只能是1至6；`tissue_type`默认`"tumor"`，非肿瘤标签必须是上游HiTIMED认可的值。
+
+### `deconvolve_hibed()`
+
+```r
+deconvolve_hibed(input, layer = 2L)
+```
+
+`layer`只能为1或2，默认2。仅用于HiBED适用的脑组织问题。
+
+### `deconvolve_methylresolver()`
+
+```r
+deconvolve_methylresolver(
+  input,
+  reference = NULL,
+  alpha = seq(0.5, 0.9, by = 0.05),
+  absolute = FALSE,
+  ...
+)
+```
+
+`reference = NULL`使用上游内部签名，也可提供CpG×细胞类型矩阵；`alpha`是最小截尾平方网格；`absolute`决定是否返回纯度缩放的绝对比例；`...`传上游MethylResolver。适配器内部固定临时输出、串行运行和样本名审计，不要在`...`中重复覆盖核心输入名。
+
+### `deconvolve_episcore()`
+
+```r
+deconvolve_episcore(
+  input, reference,
+  array_type = NULL,
+  preaggregated = FALSE,
+  use_weights = TRUE,
+  weight_threshold = 0.4
+)
+```
+
+| 参数 | 全部选项 | 说明 |
+|---|---|---|
+| `reference` | 必填基因×细胞矩阵，最后一列为权重 | 至少10个匹配基因 |
+| `array_type` | `NULL`自动；或`"450k"`、`"850k"`、`"EPICv2"` | 未知平台时必须手工给出 |
+| `preaggregated` | TRUE/FALSE，默认FALSE | TRUE表示输入已经是基因×样本，不再从CpG聚合 |
+| `use_weights` | TRUE/FALSE，默认TRUE | 是否使用参考最后一列权重 |
+| `weight_threshold` | 默认0.4 | 选择信息基因的权重阈值 |
+
+### `hierarchical_deconvolution()`
+
+```r
+hierarchical_deconvolution(
+  input,
+  broad_reference,
+  fine_reference,
+  compartment = "Immune",
+  method = "pgnnls",
+  min_compartment = 1e-4,
+  clip = TRUE,
+  ...
+)
+```
+
+| 参数 | 选项 | 说明 |
+|---|---|---|
+| `broad_reference` | 必填 | 必须包含目标大类和至少一个其他大类 |
+| `fine_reference` | 必填 | 目标大类内部亚型参考 |
+| `compartment` | 默认`"Immune"` | 必须精确匹配大类参考列名 |
+| `method` | 默认pGNNLS；可用兼容的`deconvolve()`方法 | 两阶段使用同一方法 |
+| `min_compartment` | 0到1，默认`1e-4` | 低于阈值的样本不进行第二阶段 |
+| `clip` | TRUE/FALSE，默认TRUE | 是否把重建的条件Beta限制到0到1 |
+| `...` | `deconvolve()`参数 | 例如`min_probes`、`engine`、`tol` |
+
+## A7. 模拟和基准测试
+
+### `simulate_mixtures()`
+
+```r
+simulate_mixtures(
+  reference,
+  proportions,
+  noise_sd = 0,
+  seed = 1L
+)
+```
+
+`proportions`必须是细胞类型×样本矩阵，行名与参考列名完全一致，每列非负且和为1；`noise_sd`为非负高斯噪声标准差；`seed`为单个整数。返回标准输入，并在属性`truth`保存真值。
+
+### `benchmark_deconvolution()`
+
+```r
+benchmark_deconvolution(estimate, truth)
+```
+
+`estimate`可为`MethDeconvResult`或估计矩阵；`truth`为细胞类型×样本真值矩阵。无其他选项。返回每细胞`MAE`、`RMSE`、bias、Pearson、Spearman以及总体指标。
+
+# 附录B：一段可以直接改路径运行的完整模板
+
+```r
+library(EpiDeconvHub)
+
+# 1. 修改三个路径
+beta_file <- "input/beta_matrix.tsv"
+reference_file <- "reference/reference_matrix.tsv"
+output_dir <- "results/run_001"
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# 2. 读取：第一列必须是CpG ID
+beta <- as.matrix(utils::read.delim(
+  beta_file, row.names = 1, check.names = FALSE
+))
+reference_matrix <- as.matrix(utils::read.delim(
+  reference_file, row.names = 1, check.names = FALSE
+))
+storage.mode(beta) <- "double"
+storage.mode(reference_matrix) <- "double"
+
+# 3. 基础审计
+stopifnot(nrow(beta) > ncol(beta))
+stopifnot(all(is.finite(beta) | is.na(beta)))
+stopifnot(min(beta, na.rm = TRUE) >= 0, max(beta, na.rm = TRUE) <= 1)
+stopifnot(!anyDuplicated(colnames(beta)))
+
+# 4. 建对象；把平台和组织改成真实值
+input <- read_methylation(beta, platform = "EPICv1")
+reference <- create_reference(
+  reference_matrix,
+  id = "my_reference_v1",
+  tissue = "adult blood",
+  platform = c("450K", "EPICv1")
+)
+
+# 5. 兼容性
+compat <- check_compatibility(input, reference)
+print(compat)
+stopifnot(isTRUE(compat$compatible))
+
+# 6. 推荐与多算法运行
+recommendations <- recommend_deconvolution(
+  input,
+  tissue = "adult blood",
+  tumour = FALSE,
+  high_resolution = FALSE,
+  reference = reference,
+  benchmark_model = load_frozen_recommender()
+)
+fits <- deconvolve_many(
+  input, reference,
+  methods = c("pgnnls", "ridge", "epidish_rpc", "epidish_cp"),
+  continue_on_error = TRUE
+)
+
+# 7. 选择；可能合理弃权
+selection <- select_best_result(fits, recommendations)
+utils::write.table(
+  selection, file.path(output_dir, "method_selection.tsv"),
+  sep = "\t", quote = FALSE, row.names = FALSE
+)
+if (!any(selection$selected)) {
+  stop("No method passed all hard gates; inspect failures and diagnostics.")
+}
+selected_method <- selection$method[selection$selected][1]
+fit <- fits[[selected_method]]
+
+# 8. OOR与bootstrap
+oor <- diagnose_oor(input, fit, reference)
+boot <- bootstrap_deconvolution(
+  input, reference,
+  method = selected_method,
+  n_boot = 200L,
+  seed = 20260823L,
+  progress = TRUE,
+  reuse_cbs_nu = TRUE
+)
+
+# 9. 导出
+fractions <- data.frame(
+  sample_id = colnames(fit$estimates),
+  t(fit$estimates),
+  check.names = FALSE
+)
+utils::write.table(
+  fractions, file.path(output_dir, "cell_fractions.tsv"),
+  sep = "\t", quote = FALSE, row.names = FALSE
+)
+utils::write.table(
+  oor, file.path(output_dir, "oor.tsv"),
+  sep = "\t", quote = FALSE, row.names = FALSE
+)
+saveRDS(fits, file.path(output_dir, "all_fits.rds"))
+saveRDS(boot, file.path(output_dir, "bootstrap.rds"))
+write_qc_report(
+  fit, reference,
+  file.path(output_dir, "QC_report.html"),
+  input = input,
+  recommendations = recommendations
+)
+writeLines(
+  capture.output(sessionInfo()),
+  file.path(output_dir, "sessionInfo.txt")
+)
+```
