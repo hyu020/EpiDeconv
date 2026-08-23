@@ -1,7 +1,7 @@
 Package: EpiDeconvHub
 Type: Package
 Title: Unified Deconvolution for Illumina DNA Methylation Microarrays
-Version: 0.2.0
+Version: 0.2.1
 Authors@R: c(
     person("hyu020", role = c("aut", "cre"),
            email = "hyu020@users.noreply.github.com")

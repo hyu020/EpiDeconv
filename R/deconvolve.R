@@ -7,6 +7,10 @@
 #' @param min_probes Minimum common probes.
 #' @param min_retention Minimum reference probe retention.
 #' @param engine Computational engine. `auto` uses the compiled batch solver when available.
+#' @param coefficient_policy Post-fit handling of coefficients. `auto` preserves
+#'   unconstrained OLS/ridge coefficients and uses native constraints for other
+#'   methods. `simplex` projects estimates to non-negative values summing to one
+#'   while retaining the unmodified values in `raw_estimates`.
 #' @param ... Solver arguments.
 #' @return MethDeconvResult.
 #' @examples
@@ -31,9 +35,11 @@ deconvolve <- function(input, reference = NULL,
                                   "methylcc", "refactor", "episcore", "hitimed",
                                   "hibed", "methylresolver"),
                        sum_to_one = TRUE, min_probes = 50L, min_retention = 0.5,
-                       engine = c("auto", "R", "cpp"), ...) {
+                       engine = c("auto", "R", "cpp"),
+                       coefficient_policy = c("auto", "raw", "truncate", "simplex"), ...) {
   method <- match.arg(method)
   engine <- match.arg(engine)
+  coefficient_policy <- match.arg(coefficient_policy)
   dots <- list(...)
   reserved <- intersect(names(dots), c("input", "object", "reference", "method"))
   if (length(reserved)) {
@@ -77,7 +83,8 @@ deconvolve <- function(input, reference = NULL,
     )
     return(.deconvolve_epidish(
       input, reference, epi_method = epi_method, method_id = method,
-      min_probes = min_probes, min_retention = min_retention, ...
+      min_probes = min_probes, min_retention = min_retention,
+      sum_to_one = sum_to_one, coefficient_policy = coefficient_policy, ...
     ))
   }
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
@@ -109,7 +116,7 @@ deconvolve <- function(input, reference = NULL,
   if (use_cpp) {
     fit_cpp <- cpp_pgnnls_batch(
       A, B, sum_to_one,
-      tol = dots$tol %||% 1e-9,
+      tol = dots$tol %||% 1e-8,
       max_iter = dots$max_iter %||% 5000L
     )
     estimates[,] <- fit_cpp$estimates
@@ -117,7 +124,8 @@ deconvolve <- function(input, reference = NULL,
       residual[[j]] <- sqrt(mean((B[, j] - as.vector(A %*% estimates[, j]))^2))
       convergence[[j]] <- list(
         converged = isTRUE(fit_cpp$converged[[j]]),
-        iterations = fit_cpp$iterations[[j]], engine = "cpp"
+        iterations = fit_cpp$iterations[[j]], engine = "cpp",
+        projected_gradient = fit_cpp$projected_gradient[[j]]
       )
     }
   } else {
@@ -143,14 +151,35 @@ deconvolve <- function(input, reference = NULL,
     convergence[[j]] <- list(
       converged = isTRUE(attr(x, "converged")) ||
         !method %in% c("pgnnls", "bvls", "lasso", "elastic_net"),
-      iterations = attr(x, "iterations") %||% NA_integer_, engine = "R"
+      iterations = attr(x, "iterations") %||% NA_integer_, engine = "R",
+      projected_gradient = attr(x, "projected_gradient") %||% NA_real_
     )
   }
+  }
+  raw_estimates <- estimates
+  applied_policy <- coefficient_policy
+  if (applied_policy == "auto") applied_policy <- "raw"
+  if (applied_policy == "truncate") {
+    estimates[is.finite(estimates)] <- pmax(estimates[is.finite(estimates)], 0)
+  } else if (applied_policy == "simplex") {
+    for (j in seq_len(ncol(estimates))) {
+      if (all(is.finite(estimates[, j]))) estimates[, j] <- project_simplex(estimates[, j])
+    }
+  }
+  if (applied_policy != "raw") {
+    for (j in seq_len(ncol(B))) {
+      ok <- is.finite(B[, j])
+      if (all(is.finite(estimates[, j])) && any(ok)) {
+        residual[[j]] <- sqrt(mean((B[ok, j] - as.vector(A[ok, , drop = FALSE] %*%
+                                                          estimates[, j]))^2))
+      }
+    }
   }
   runtime <- proc.time()[[3L]] - start
   names(convergence) <- colnames(B)
   result <- structure(list(
     estimates = estimates,
+    raw_estimates = raw_estimates,
     method = method,
     reference_id = reference$id,
     platform = input$platform,
@@ -160,6 +189,7 @@ deconvolve <- function(input, reference = NULL,
     convergence = convergence,
     runtime_seconds = runtime,
     sum_to_one = sum_to_one,
+    coefficient_policy = applied_policy,
     call = match.call(),
     diagnostics = NULL
   ), class = "MethDeconvResult")
@@ -212,6 +242,9 @@ deconvolve_many <- function(input, reference = NULL,
 print.MethDeconvResult <- function(x, ...) {
   cat("<MethDeconvResult>\n")
   cat(" method:    ", x$method, "\n", sep = "")
+  if (!is.null(x$alias_of) && !is.na(x$alias_of)) {
+    cat(" alias of:  ", x$alias_of, "\n", sep = "")
+  }
   cat(" reference: ", x$reference_id, "\n", sep = "")
   cat(" samples:   ", ncol(x$estimates), "\n", sep = "")
   cat(" cell types:", nrow(x$estimates), "\n")

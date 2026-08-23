@@ -335,9 +335,84 @@ test_that("OOR diagnostics and bootstrap intervals are well formed", {
   oor <- diagnose_oor(input, fit, ref)
   expect_equal(nrow(oor), 2L)
   expect_true(all(is.finite(oor$oor_score)))
+  expect_true(all(is.na(oor$empirical_upper_p)))
+  expect_identical(unique(oor$calibration_status), "not_calibrated")
+  expect_identical(unique(oor$calibration_n), 0L)
+  calibrated_oor <- diagnose_oor(input, fit, ref, calibration = c(.1, .2, .3))
+  expect_true(all(is.finite(calibrated_oor$empirical_upper_p)))
+  expect_identical(unique(calibrated_oor$calibration_status), "calibrated")
   boot <- bootstrap_deconvolution(input, ref, n_boot = 10, seed = 9)
   expect_identical(dim(boot$draws), c(3L, 2L, 10L))
   expect_true(all(boot$lower <= boot$upper))
+})
+
+test_that("pgnnls convergence uses a projected-gradient stationarity test", {
+  set.seed(411)
+  base <- runif(120)
+  A <- cbind(A = base, B = pmin(1, pmax(0, base + rnorm(120, sd = 1e-3))),
+             C = runif(120))
+  rownames(A) <- paste0("cg", seq_len(nrow(A)))
+  ref <- create_reference(A, "correlated", "synthetic", "unknown")
+  truth <- matrix(c(.25, .25, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth, noise_sd = 1e-4, seed = 19)
+  fit_r <- deconvolve(input, ref, method = "pgnnls", engine = "R")
+  fit_cpp <- deconvolve(input, ref, method = "pgnnls", engine = "cpp")
+  expect_true(fit_r$convergence$S1$converged)
+  expect_true(fit_cpp$convergence$S1$converged)
+  expect_lt(fit_r$convergence$S1$projected_gradient, 2e-7)
+  expect_lt(fit_cpp$convergence$S1$projected_gradient, 2e-7)
+})
+
+test_that("unconstrained coefficients are auditable and optional projection is explicit", {
+  set.seed(412)
+  A <- matrix(runif(240, min = .3, max = .7), nrow = 80, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))
+  ref <- create_reference(A, "coefficient-policy", "synthetic", "unknown")
+  beta <- matrix(A %*% c(1.15, -.25, .10), ncol = 1,
+                 dimnames = list(rownames(A), "S1"))
+  raw <- deconvolve(beta, ref, method = "ols", coefficient_policy = "raw")
+  composed <- deconvolve(beta, ref, method = "ols", coefficient_policy = "simplex")
+  expect_lt(min(raw$estimates), 0)
+  expect_equal(composed$raw_estimates, raw$estimates)
+  expect_true(all(composed$estimates >= 0))
+  expect_equal(sum(composed$estimates), 1, tolerance = 1e-12)
+  expect_identical(composed$coefficient_policy, "simplex")
+})
+
+test_that("bootstrap reports structured progress", {
+  set.seed(413)
+  A <- matrix(runif(180), nrow = 60, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(60)), c("A", "B", "C")))
+  ref <- create_reference(A, "progress", "synthetic", "unknown")
+  truth <- matrix(c(.2, .3, .5), ncol = 1,
+                  dimnames = list(colnames(A), "S1"))
+  input <- simulate_mixtures(ref, truth)
+  updates <- list()
+  callback <- function(info) updates[[length(updates) + 1L]] <<- info
+  boot <- bootstrap_deconvolution(input, ref, n_boot = 4, progress = callback,
+                                  progress_every = 2, engine = "R")
+  expect_length(updates, 2L)
+  expect_equal(updates[[2L]]$percent, 100)
+  expect_true(is.finite(updates[[2L]]$eta_seconds))
+  expect_true(is.finite(boot$runtime_seconds))
+})
+
+test_that("EpiDISH CP closes compositions and labels the Houseman alias", {
+  skip_if_not_installed("EpiDISH")
+  set.seed(414)
+  A <- matrix(runif(300), nrow = 100, ncol = 3,
+              dimnames = list(paste0("cg", seq_len(100)), c("A", "B", "C")))
+  ref <- create_reference(A, "epidish-constraint", "synthetic", "unknown")
+  beta <- matrix(A %*% c(.2, .3, .42), ncol = 1,
+                 dimnames = list(rownames(A), "S1"))
+  cp <- deconvolve(beta, ref, method = "epidish_cp")
+  expect_identical(cp$backend_constraint, "equality")
+  expect_equal(sum(cp$estimates[, "S1"]), 1, tolerance = 1e-12)
+  expect_warning(alias <- deconvolve(beta, ref, method = "houseman_cp"),
+                 "compatibility alias")
+  expect_identical(alias$alias_of, "epidish_cp")
+  expect_identical(alias$canonical_method, "epidish_cp")
 })
 
 test_that("QC report is self-contained HTML", {

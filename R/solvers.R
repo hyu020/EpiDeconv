@@ -102,7 +102,7 @@ project_simplex <- function(x, z = 1) {
   x
 }
 
-.solve_pgnnls <- function(A, b, sum_to_one = TRUE, tol = 1e-9, max_iter = 5000L) {
+.solve_pgnnls <- function(A, b, sum_to_one = TRUE, tol = 1e-8, max_iter = 5000L) {
   max_iter <- as.integer(max_iter)
   if (length(max_iter) != 1L || is.na(max_iter) || max_iter < 1L) {
     stop("max_iter must be a positive integer.", call. = FALSE)
@@ -123,7 +123,14 @@ project_simplex <- function(x, z = 1) {
     grad <- as.vector(gram %*% y - rhs)
     candidate <- y - grad / lipschitz
     x_new <- if (sum_to_one) project_simplex(candidate) else pmax(candidate, 0)
-    if (max(abs(x_new - x)) <= tol * (1 + max(abs(x)))) {
+    # FISTA iterates can oscillate along nearly collinear reference columns.
+    # Test stationarity with the projected-gradient mapping instead of the
+    # distance between two accelerated iterates.
+    grad_new <- as.vector(gram %*% x_new - rhs)
+    stationary <- x_new - grad_new / lipschitz
+    stationary <- if (sum_to_one) project_simplex(stationary) else pmax(stationary, 0)
+    pg_residual <- max(abs(stationary - x_new))
+    if (pg_residual <= tol * (1 + max(abs(x_new)))) {
       x <- x_new
       converged <- TRUE
       break
@@ -135,5 +142,6 @@ project_simplex <- function(x, z = 1) {
   }
   attr(x, "iterations") <- iter
   attr(x, "converged") <- converged
+  attr(x, "projected_gradient") <- pg_residual
   x
 }

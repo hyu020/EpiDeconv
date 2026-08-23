@@ -25,6 +25,9 @@ diagnose_deconvolution <- function(result, reference) {
   negative_fraction <- apply(est, 2L, function(x) {
     if (all(is.na(x))) NA_real_ else mean(x < -sqrt(.Machine$double.eps), na.rm = TRUE)
   })
+  minimum_estimate <- apply(est, 2L, function(x) {
+    if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
+  })
   residual <- result$residual_rmse
   med <- stats::median(residual, na.rm = TRUE)
   madv <- stats::mad(residual, constant = 1.4826, na.rm = TRUE)
@@ -35,12 +38,14 @@ diagnose_deconvolution <- function(result, reference) {
     reference_vif = vif,
     sum_to_one_error = sum_error,
     negative_fraction = negative_fraction,
+    minimum_estimate = minimum_estimate,
     reconstruction_rmse = residual,
     oor_residual_z = oor_z,
     warnings = unique(c(
       if (!is.na(condition_number) && condition_number > 1000) "ill_conditioned_reference" else NULL,
       if (sum_expected && any(sum_error > 1e-6, na.rm = TRUE)) "composition_sum_error" else NULL,
       if (any(negative_fraction > 0, na.rm = TRUE)) "negative_fraction_estimates" else NULL,
+      if (!is.null(result$alias_of) && !is.na(result$alias_of)) "compatibility_alias_not_independent" else NULL,
       if (!length(probes)) "reference_diagnostics_unavailable" else NULL,
       if (any(oor_z > 3, na.rm = TRUE)) "possible_out_of_reference_samples" else NULL
     ))
@@ -77,10 +82,20 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
     empirical_p <- vapply(score, function(z) (1 + sum(calibration >= z)) /
                             (length(calibration) + 1), numeric(1))
   }
-  data.frame(sample_id = samples,
-             reconstruction_rmse = sqrt(colMeans(residual^2, na.rm = TRUE)),
-             oor_score = unname(score), empirical_upper_p = empirical_p,
-             stringsAsFactors = FALSE)
+  calibration_n <- if (is.null(calibration)) 0L else length(calibration)
+  calibration_status <- if (calibration_n) "calibrated" else "not_calibrated"
+  out <- data.frame(sample_id = samples,
+                    reconstruction_rmse = sqrt(colMeans(residual^2, na.rm = TRUE)),
+                    oor_score = unname(score), empirical_upper_p = empirical_p,
+                    calibration_status = calibration_status,
+                    calibration_n = calibration_n,
+                    stringsAsFactors = FALSE)
+  attr(out, "empirical_p_note") <- if (calibration_n) {
+    "Empirical upper-tail P values use the supplied compatible calibration scores."
+  } else {
+    "Empirical P values are unavailable until compatible in-reference calibration scores are supplied."
+  }
+  out
 }
 
 #' Probe bootstrap confidence intervals for deconvolution
@@ -94,12 +109,21 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
 #' @param calibration_factor Optional multiplicative widening of interval
 #'   half-widths around the point estimate. The default, 1, is uncalibrated;
 #'   values above 1 must be justified using independent calibration data.
+#' @param progress Logical or callback function. `TRUE` prints percentage,
+#'   elapsed time and estimated time remaining; a function receives a named
+#'   progress list after each reporting interval.
+#' @param progress_every Number of replicates between progress updates.
+#' @param reuse_cbs_nu Reuse the CBS tuning value selected by the point fit in
+#'   bootstrap replicates. This avoids repeating the CBS tuning grid and can
+#'   substantially reduce runtime; set `FALSE` for a full retuning bootstrap.
 #' @param ... Passed to `deconvolve()`.
 #' @return Point estimate, bootstrap array and interval matrices.
 #' @export
 bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
                                     n_boot = 200L, conf = 0.95, seed = 1L,
-                                    calibration_factor = 1, ...) {
+                                    calibration_factor = 1,
+                                    progress = interactive(), progress_every = NULL,
+                                    reuse_cbs_nu = TRUE, ...) {
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   n_boot <- as.integer(n_boot)
@@ -110,8 +134,29 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
     stop("calibration_factor must be one finite value greater than or equal to 1.",
          call. = FALSE)
   }
-  point <- deconvolve(input, reference, method = method, ...)
+  if (!(is.logical(progress) && length(progress) == 1L && !is.na(progress)) &&
+      !is.function(progress)) {
+    stop("progress must be TRUE, FALSE, or a callback function.", call. = FALSE)
+  }
+  if (!is.logical(reuse_cbs_nu) || length(reuse_cbs_nu) != 1L || is.na(reuse_cbs_nu)) {
+    stop("reuse_cbs_nu must be TRUE or FALSE.", call. = FALSE)
+  }
+  dots <- list(...)
+  point <- do.call(deconvolve,
+                   c(list(input = input, reference = reference, method = method), dots))
   probes <- point$common_probes
+  bootstrap_dots <- dots
+  reused_nu <- NA_real_
+  if (identical(method, "epidish_cbs") && reuse_cbs_nu &&
+      !is.null(point$backend_result$nu) && is.finite(point$backend_result$nu[[1L]])) {
+    reused_nu <- as.numeric(point$backend_result$nu[[1L]])
+    bootstrap_dots$nu.v <- reused_nu
+  }
+  if (is.null(progress_every)) progress_every <- max(1L, ceiling(n_boot / 100L))
+  progress_every <- as.integer(progress_every)
+  if (length(progress_every) != 1L || is.na(progress_every) || progress_every < 1L) {
+    stop("progress_every must be a positive integer.", call. = FALSE)
+  }
   seed <- as.integer(seed)
   if (length(seed) != 1L || is.na(seed)) stop("seed must be one integer.", call. = FALSE)
   had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
@@ -127,6 +172,23 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   draws <- array(NA_real_, dim = c(nrow(point$estimates), ncol(point$estimates), n_boot),
                  dimnames = c(dimnames(point$estimates), list(paste0("boot", seq_len(n_boot)))))
   failures <- stats::setNames(rep(NA_character_, n_boot), dimnames(draws)[[3L]])
+  bootstrap_start <- proc.time()[[3L]]
+  report_progress <- function(completed) {
+    elapsed <- proc.time()[[3L]] - bootstrap_start
+    eta <- if (completed > 0L) elapsed * (n_boot - completed) / completed else NA_real_
+    info <- list(completed = completed, total = n_boot,
+                 percent = 100 * completed / n_boot, elapsed_seconds = elapsed,
+                 eta_seconds = eta, failures = sum(!is.na(failures[seq_len(completed)])),
+                 method = method)
+    if (is.function(progress)) {
+      progress(info)
+    } else if (isTRUE(progress)) {
+      message(sprintf("bootstrap %s: %d/%d (%.1f%%), elapsed %s, ETA %s, failures %d",
+                      method, completed, n_boot, info$percent,
+                      .format_duration(elapsed), .format_duration(eta), info$failures))
+    }
+    invisible(info)
+  }
   for (b in seq_len(n_boot)) {
     idx <- sample.int(length(probes), length(probes), replace = TRUE)
     sampled <- probes[idx]
@@ -137,8 +199,9 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
     rb <- create_reference(Ab, paste0(reference$id, "_bootstrap"),
                            reference$tissue, reference$platform)
     fit <- tryCatch(
-      deconvolve(read_methylation(xb, input$platform), rb,
-                 method = method, min_retention = 0, ...),
+      do.call(deconvolve,
+              c(list(input = read_methylation(xb, input$platform), reference = rb,
+                     method = method, min_retention = 0), bootstrap_dots)),
       error = function(e) e
     )
     if (inherits(fit, "error")) {
@@ -146,6 +209,7 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
     } else {
       draws[, , b] <- fit$estimates[rownames(point$estimates), colnames(point$estimates)]
     }
+    if (b %% progress_every == 0L || b == n_boot) report_progress(b)
   }
   n_success <- sum(is.na(failures))
   if (!n_success) stop("Every bootstrap replicate failed.", call. = FALSE)
@@ -165,5 +229,15 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   structure(list(point = point, draws = draws, lower = lower, upper = upper,
                  conf = conf, method = method, n_success = n_success,
                  calibration_factor = calibration_factor,
+                 reused_cbs_nu = reused_nu,
+                 runtime_seconds = proc.time()[[3L]] - bootstrap_start,
                  failures = failures), class = "MethDeconvBootstrap")
+}
+
+.format_duration <- function(seconds) {
+  if (!is.finite(seconds)) return("pending")
+  seconds <- max(0, round(seconds))
+  if (seconds < 60) return(paste0(seconds, "s"))
+  if (seconds < 3600) return(sprintf("%dm%02ds", seconds %/% 60, seconds %% 60))
+  sprintf("%dh%02dm", seconds %/% 3600, (seconds %% 3600) %/% 60)
 }

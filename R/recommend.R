@@ -354,6 +354,7 @@ select_best_result <- function(results, recommendations = NULL,
       return(data.frame(method, success = FALSE, quality_score = Inf,
                         residual_rmse = NA_real_, warning_count = NA_integer_,
                         probe_retention = NA_real_, converged = FALSE,
+                        valid_composition = FALSE,
                         condition_number = NA_real_, runtime_seconds = NA_real_,
                         reason = fit$error, stringsAsFactors = FALSE))
     }
@@ -362,6 +363,7 @@ select_best_result <- function(results, recommendations = NULL,
         method, success = FALSE, quality_score = Inf,
         residual_rmse = NA_real_, warning_count = NA_integer_,
         probe_retention = NA_real_, converged = FALSE,
+        valid_composition = FALSE,
         condition_number = NA_real_, runtime_seconds = NA_real_,
         reason = "Result is not a labelled MethDeconvResult and cannot be ranked by reconstruction error.",
         stringsAsFactors = FALSE
@@ -373,11 +375,16 @@ select_best_result <- function(results, recommendations = NULL,
     converged <- length(fit$convergence) > 0L &&
       all(vapply(fit$convergence, function(x) isTRUE(x$converged), logical(1)))
     condition_number <- fit$diagnostics$reference_condition_number %||% NA_real_
+    negative <- fit$diagnostics$negative_fraction %||% NA_real_
+    sum_error <- fit$diagnostics$sum_to_one_error %||% NA_real_
+    valid_composition <- !any(negative > 0, na.rm = TRUE) &&
+      (!isTRUE(fit$sum_to_one) || !any(sum_error > 1e-6, na.rm = TRUE))
     data.frame(method, success = TRUE,
                quality_score = NA_real_,
                residual_rmse = residual, warning_count = warning_count,
                probe_retention = fit$probe_retention %||% NA_real_,
                converged = converged,
+               valid_composition = valid_composition,
                condition_number = condition_number,
                runtime_seconds = fit$runtime_seconds %||% NA_real_,
                reason = "", stringsAsFactors = FALSE)
@@ -401,6 +408,7 @@ select_best_result <- function(results, recommendations = NULL,
   }
   ans$severe_oor <- ans$method %in% severe_oor_methods
   ans$eligible <- ans$success & ans$converged &
+    ans$valid_composition &
     is.finite(ans$residual_rmse) & is.finite(ans$probe_retention) &
     ans$probe_retention >= min_probe_retention & !ans$severe_oor &
     (is.na(ans$reference_compatible) | ans$reference_compatible)
@@ -431,6 +439,8 @@ select_best_result <- function(results, recommendations = NULL,
   if (any(ans$eligible)) ans$selected[which(ans$eligible)[[1L]]] <- TRUE
   ans$reason[!ans$success & ans$reason == ""] <- "method_failed"
   ans$reason[ans$success & !ans$converged] <- "non_convergence"
+  ans$reason[ans$success & ans$converged & !ans$valid_composition] <-
+    "invalid_composition_negative_or_sum_error"
   ans$reason[ans$success & is.finite(ans$probe_retention) &
                ans$probe_retention < min_probe_retention] <- "insufficient_probe_retention"
   ans$reason[ans$severe_oor] <- "severe_out_of_reference"

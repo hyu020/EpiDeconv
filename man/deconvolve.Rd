@@ -14,6 +14,7 @@ deconvolve(
   min_probes = 50L,
   min_retention = 0.5,
   engine = c("auto", "R", "cpp"),
+  coefficient_policy = c("auto", "raw", "truncate", "simplex"),
   ...
 )
 }
@@ -32,6 +33,11 @@ require suggested packages that are not installed automatically.}
 \item{min_retention}{Minimum reference probe retention.}
 
 \item{engine}{Computational engine. `auto` uses the compiled batch solver when available.}
+
+\item{coefficient_policy}{Post-fit handling of coefficients. `auto` preserves
+unconstrained OLS/ridge coefficients and uses native constraints for other
+methods. `simplex` projects estimates to non-negative values summing to one
+while retaining the unmodified values in `raw_estimates`.}
 
 \item{...}{Solver arguments.}
 }

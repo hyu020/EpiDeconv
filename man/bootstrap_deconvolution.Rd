@@ -12,6 +12,9 @@ bootstrap_deconvolution(
   conf = 0.95,
   seed = 1L,
   calibration_factor = 1,
+  progress = interactive(),
+  progress_every = NULL,
+  reuse_cbs_nu = TRUE,
   ...
 )
 }
@@ -31,6 +34,16 @@ bootstrap_deconvolution(
 \item{calibration_factor}{Optional multiplicative widening of interval
 half-widths around the point estimate. The default, 1, is uncalibrated;
 values above 1 must be justified using independent calibration data.}
+
+\item{progress}{Logical or callback function. `TRUE` prints percentage,
+elapsed time and estimated time remaining; a function receives a named
+progress list after each reporting interval.}
+
+\item{progress_every}{Number of replicates between progress updates.}
+
+\item{reuse_cbs_nu}{Reuse the CBS tuning value selected by the point fit in
+bootstrap replicates. This avoids repeating the CBS tuning grid and can
+substantially reduce runtime; set `FALSE` for a full retuning bootstrap.}
 
 \item{...}{Passed to `deconvolve()`.}
 }
