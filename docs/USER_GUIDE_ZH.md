@@ -25,10 +25,10 @@ remotes::install_github(
 )
 ```
 
-如果使用本地源码包：
+如果使用本地 0.2.1 源码包：
 
 ```r
-install.packages("EpiDeconvHub_0.2.0.tar.gz",
+install.packages("EpiDeconvHub_0.2.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -192,7 +192,7 @@ recommendations[, c("method", "rank", "reason", "warning", "runnable")]
 ```r
 methods <- c(
   "pgnnls", "bvls", "lasso", "elastic_net",
-  "epidish_rpc", "epidish_cp", "epidish_cbs", "houseman_cp",
+  "epidish_rpc", "epidish_cp", "epidish_cbs",
   "ols", "ridge"
 )
 
@@ -214,6 +214,8 @@ fits <- deconvolve_many(
 ```r
 saveRDS(fits, "all_deconvolution_results.rds")
 ```
+
+`houseman_cp` 只是 `epidish_cp` 的兼容别名，二者不能作为两个独立算法重复比较或计数。OLS和ridge是无约束敏感性基线，可能出现负系数；用于生物学细胞比例时，应优先采用pGNNLS、BVLS或其他非负约束方法。
 
 ## 第10步：自动选择后仍要执行硬性质量检查
 
@@ -261,16 +263,42 @@ fit$diagnostics$warnings
 - 极端残差或严重 OOR；
 - 组织与参考不匹配。
 
-GSE62924 实测中，`pgnnls` 返回数值但5/5样本标记未收敛；OLS和ridge产生负比例；`epidish_cp` 与其别名 `houseman_cp` 的组成和偏离1。自动选择器最终选择了 `epidish_cbs`。
+从0.2.1开始，pGNNLS使用投影梯度平稳性判定收敛，EpiDISH在`sum_to_one = TRUE`时使用equality约束并执行数值闭合。OLS/ridge若仍含负系数，会被自动选择器标记为无效组成，而不会成为推荐主结果。不要因为输出经过了自动检查，就省略上述人工审计。
+
+如确需把OLS/ridge投影到单纯形用于绘图或敏感性分析，必须显式声明，并保留原始系数：
+
+```r
+ridge_projected <- deconvolve(
+  input_cc, reference_cc,
+  method = "ridge",
+  coefficient_policy = "simplex"
+)
+
+ridge_projected$raw_estimates  # 未修改的ridge系数
+ridge_projected$estimates      # 显式投影后的组成
+```
+
+投影结果不能表述为原始ridge估计。
 
 ## 第11步：运行 OOR 诊断
 
 ```r
 oor <- diagnose_oor(input_cc, fit, reference_cc)
 oor
+unique(oor$calibration_status)
+unique(oor$calibration_n)
 ```
 
-没有来自相同平台、参考和处理流程的在参考范围内校准分布时，`empirical_upper_p` 会是 `NA`。此时 OOR 分数只能用于队列内描述性比较，不能伪装成有阈值意义的 P 值。
+没有来自相同平台、参考和处理流程的在参考范围内校准分布时，`empirical_upper_p` 会是 `NA`，同时返回`calibration_status = "not_calibrated"`和`calibration_n = 0`。此时OOR分数只能用于描述性比较，不能伪装成有阈值意义的P值。有合格的独立校准分数后，按下述方式计算经验上尾P值：
+
+```r
+oor_calibrated <- diagnose_oor(
+  input_cc, fit, reference_cc,
+  calibration = independent_in_reference_oor_scores
+)
+```
+
+校准分数不能来自同一分析队列的循环拟合。
 
 ## 第12步：用 bootstrap 评估标记集敏感性
 
@@ -283,6 +311,7 @@ system.time({
     method = selected_method,
     n_boot = 20L,
     seed = 1L,
+    progress = TRUE,
     min_probes = 50L
   )
 })
@@ -296,14 +325,18 @@ bootstrap <- bootstrap_deconvolution(
   method = selected_method,
   n_boot = 200L,
   seed = 20260823L,
+  progress = TRUE,
+  reuse_cbs_nu = TRUE,
   min_probes = 50L
 )
 
 bootstrap$n_success
 bootstrap$failures
+bootstrap$runtime_seconds
+bootstrap$reused_cbs_nu
 ```
 
-CBS bootstrap 可能很慢。本次5样本、1900探针、19细胞参考的200次CBS重复耗时约18.2分钟；函数当前没有完整百分比进度条。正式大队列建议先测时，并在可恢复的批处理环境运行。
+0.2.1会显示完成百分比、已用时间、ETA和失败数。CBS默认复用点估计选出的`nu`，避免每次重复搜索整个参数网格；这通常能显著提速，并在`bootstrap$reused_cbs_nu`中留下审计记录。若研究目标要求每次重复重新选择`nu`，设置`reuse_cbs_nu = FALSE`，但应预期明显更长的运行时间。正式大队列仍建议先测时，并在可恢复的批处理环境运行。
 
 这些区间衡量的是所选标记集的敏感性。默认 `calibration_factor = 1` 未经外部校准，不能自动解释为具有正确覆盖率的频率学置信区间。
 
@@ -352,7 +385,56 @@ writeLines(capture.output(sessionInfo()), "sessionInfo.txt")
 
 打开 HTML，确认方法、样本、比例、残差、OOR和推荐表均完整。QC报告是审计入口，不替代对参考适用性和外部真实性的判断。
 
-## 第15步：结果解释边界
+## 第15步：从IDAT文件开始分析
+
+每个样本必须有匹配的Red/Grn IDAT文件。先分步运行，以便审计检测P值和预处理质量：
+
+```r
+rg <- read_idat("path/to/idat_directory")
+prep <- preprocess_idat(
+  rg,
+  method = "noob",
+  detection_cutoff = 0.01,
+  filter_failed = TRUE
+)
+
+head(prep$qc)
+fit_idat <- deconvolve(
+  prep$input, reference,
+  method = "pgnnls"
+)
+```
+
+确认流程后，也可使用一站式封装：
+
+```r
+idat_run <- deconvolve_idat(
+  "path/to/idat_directory",
+  reference,
+  preprocessing = "noob",
+  methods = c("pgnnls", "epidish_rpc", "epidish_cp")
+)
+
+idat_run$preprocessing$qc
+idat_run$results$pgnnls$estimates
+```
+
+不要丢弃`detection_p`、`qc`、预处理方法和原始样本表。`.idat.gz`可由`read_idat()`暂存解压。原生FlowSorted/IDOL流程应使用`deconvolve_houseman_idat()`，并优先传入本地缓存的`referenceset`以避免隐式下载。
+
+## 第16步：组织专用和无参考方法
+
+HiTIMED、HiBED、EpiSCORE、MethylResolver和methylCC需要各自的上游包、参考资源和适用组织。ReFACTor返回未标注的潜在成分，不是带细胞名称的比例。运行前用`method_info()`和`list_methods()`确认输入类型、依赖、支持级别和许可条件。
+
+```r
+method_info("hitimed")
+method_info("refactor")
+
+# 仅示意；必须使用对应组织和上游资源
+tumour_fit <- deconvolve_hitimed(beta, tumour_type = "BRCA", layer = 6L)
+latent_fit <- estimate_refactor(beta, k = 5L)
+```
+
+## 第17步：结果解释边界
 
 如果没有配对的 CBC、FACS、流式分选、已知混合物比例或其他独立真值，只能报告“流程成功”和“估计结果”，不能声称准确度已验证。小样本表型相关性尤其不应作推断性解读。
 
@@ -362,9 +444,10 @@ writeLines(capture.output(sessionInfo()), "sessionInfo.txt")
 |---|---|
 | 方法显示不可运行 | 查看 `list_methods()` 的依赖列并安装相应可选包 |
 | 共同探针太少 | 核对平台、探针ID格式和参考来源，不要盲目降低阈值 |
-| 返回矩阵但未收敛 | 不用于主结果；换约束方法或检查参考条件数 |
-| 出现负比例 | 不要截断后冒充原始解；优先选非负约束方法 |
-| 比例和不为1 | 检查方法语义和诊断警告，必要时不纳入候选 |
-| OOR P值为NA | 提供兼容校准分布，否则只描述原始分数 |
-| bootstrap耗时很长 | 先用20次测时，再在批处理环境运行正式重复 |
+| pGNNLS返回矩阵但未收敛 | 查看`projected_gradient`和参考条件数；增加迭代次数前先排查共线性 |
+| OLS/ridge出现负比例 | 保留原始解作敏感性分析；主结果优先选非负约束方法 |
+| EpiDISH比例和不为1 | 确认安装的是0.2.1且`sum_to_one = TRUE`；审计`raw_estimates`和`backend_constraint` |
+| `houseman_cp`与`epidish_cp`完全相同 | 这是预期别名，不应作为两个算法计数 |
+| OOR P值为NA | 检查`calibration_status`；提供兼容独立校准分布，否则只描述原始分数 |
+| CBS bootstrap耗时很长 | 使用进度/ETA并保持`reuse_cbs_nu = TRUE`；先用20次测时 |
 | 结果看似合理但没有真值 | 明确写为未验证估计，不能声称准确 |

@@ -25,10 +25,10 @@ remotes::install_github(
 )
 ```
 
-To install a local source tarball:
+To install the local 0.2.1 source tarball:
 
 ```r
-install.packages("EpiDeconvHub_0.2.0.tar.gz",
+install.packages("EpiDeconvHub_0.2.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -192,7 +192,7 @@ Start with a few samples to confirm dependencies, reference compatibility, and o
 ```r
 methods <- c(
   "pgnnls", "bvls", "lasso", "elastic_net",
-  "epidish_rpc", "epidish_cp", "epidish_cbs", "houseman_cp",
+  "epidish_rpc", "epidish_cp", "epidish_cbs",
   "ols", "ridge"
 )
 
@@ -214,6 +214,8 @@ Save the complete objects for audit and reproduction:
 ```r
 saveRDS(fits, "all_deconvolution_results.rds")
 ```
+
+`houseman_cp` is a compatibility alias of `epidish_cp`; do not compare or count them as two independent algorithms. OLS and ridge are unconstrained sensitivity baselines and may return negative coefficients. Prefer pGNNLS, BVLS, or another non-negative constrained method for biological cell fractions.
 
 ## Step 10: Apply hard quality gates after automatic selection
 
@@ -261,16 +263,42 @@ Treat these as warnings rather than silently accepting the matrix:
 - extreme residuals or severe OOR behavior; and
 - a tissue/reference mismatch.
 
-In the GSE62924 test, `pgnnls` returned estimates but was marked non-converged for all five samples. OLS and ridge produced negative fractions. `epidish_cp` and its `houseman_cp` alias did not sum to one. The selector chose `epidish_cbs`.
+From version 0.2.1, pGNNLS uses a projected-gradient stationarity test, and EpiDISH uses an equality constraint plus numerical closure when `sum_to_one = TRUE`. OLS/ridge outputs that still contain negative coefficients are marked as invalid compositions by the automatic selector and cannot become the recommended primary result. These automatic safeguards do not replace the manual audit above.
+
+If an OLS/ridge simplex projection is needed for plotting or sensitivity analysis, request it explicitly and retain the raw coefficients:
+
+```r
+ridge_projected <- deconvolve(
+  input_cc, reference_cc,
+  method = "ridge",
+  coefficient_policy = "simplex"
+)
+
+ridge_projected$raw_estimates  # unchanged ridge coefficients
+ridge_projected$estimates      # explicitly projected composition
+```
+
+Do not describe the projected values as the original ridge estimator.
 
 ## Step 11: Run out-of-reference diagnostics
 
 ```r
 oor <- diagnose_oor(input_cc, fit, reference_cc)
 oor
+unique(oor$calibration_status)
+unique(oor$calibration_n)
 ```
 
-Without an in-reference calibration distribution generated with the same platform, reference, and processing workflow, `empirical_upper_p` is `NA`. In that case, use raw OOR scores descriptively; do not present them as thresholded P values.
+Without an in-reference calibration distribution generated with the same platform, reference, and processing workflow, `empirical_upper_p` is `NA`, with `calibration_status = "not_calibrated"` and `calibration_n = 0`. In that case, use raw OOR scores descriptively; do not present them as thresholded P values. Once valid independent calibration scores are available, calculate empirical upper-tail P values as follows:
+
+```r
+oor_calibrated <- diagnose_oor(
+  input_cc, fit, reference_cc,
+  calibration = independent_in_reference_oor_scores
+)
+```
+
+Do not derive the calibration scores circularly from the same analysis cohort.
 
 ## Step 12: Assess marker-set sensitivity with bootstrap
 
@@ -283,6 +311,7 @@ system.time({
     method = selected_method,
     n_boot = 20L,
     seed = 1L,
+    progress = TRUE,
     min_probes = 50L
   )
 })
@@ -296,14 +325,18 @@ bootstrap <- bootstrap_deconvolution(
   method = selected_method,
   n_boot = 200L,
   seed = 20260823L,
+  progress = TRUE,
+  reuse_cbs_nu = TRUE,
   min_probes = 50L
 )
 
 bootstrap$n_success
 bootstrap$failures
+bootstrap$runtime_seconds
+bootstrap$reused_cbs_nu
 ```
 
-CBS bootstrap can be slow. In the test with five samples, 1,900 probes, and a 19-cell reference, 200 CBS replicates took approximately 18.2 minutes. The current function does not provide a complete percentage progress bar. Time a pilot first and use a recoverable batch environment for larger cohorts.
+Version 0.2.1 reports percentage complete, elapsed time, ETA, and failures. CBS reuses the `nu` selected by the point fit by default, avoiding a full tuning-grid search in every replicate; this usually reduces runtime substantially and is recorded in `bootstrap$reused_cbs_nu`. Set `reuse_cbs_nu = FALSE` only when reselecting `nu` in every replicate is part of the scientific estimand, and expect a much longer run. Time a pilot first and use a recoverable batch environment for larger cohorts.
 
 These intervals measure sensitivity to the selected marker set. The default `calibration_factor = 1` is uncalibrated and must not automatically be interpreted as a frequentist confidence interval with validated coverage.
 
@@ -352,7 +385,56 @@ writeLines(capture.output(sessionInfo()), "sessionInfo.txt")
 
 Open the HTML and confirm that the method, samples, fractions, residuals, OOR diagnostics, and recommendation table are complete. The report is an audit entry point, not a substitute for evaluating reference applicability or external validity.
 
-## Step 15: Respect the interpretation boundary
+## Step 15: Start from IDAT files
+
+Each sample must have a matched Red/Grn IDAT pair. Run the stages separately first so detection P values and preprocessing QC remain auditable:
+
+```r
+rg <- read_idat("path/to/idat_directory")
+prep <- preprocess_idat(
+  rg,
+  method = "noob",
+  detection_cutoff = 0.01,
+  filter_failed = TRUE
+)
+
+head(prep$qc)
+fit_idat <- deconvolve(
+  prep$input, reference,
+  method = "pgnnls"
+)
+```
+
+Once validated, use the one-call wrapper if desired:
+
+```r
+idat_run <- deconvolve_idat(
+  "path/to/idat_directory",
+  reference,
+  preprocessing = "noob",
+  methods = c("pgnnls", "epidish_rpc", "epidish_cp")
+)
+
+idat_run$preprocessing$qc
+idat_run$results$pgnnls$estimates
+```
+
+Retain `detection_p`, `qc`, the preprocessing method, and the original sample sheet. `read_idat()` can stage `.idat.gz` pairs. For the native FlowSorted/IDOL workflow, use `deconvolve_houseman_idat()` and preferably pass a locally cached `referenceset` to avoid an implicit download.
+
+## Step 16: Use tissue-specific and reference-free methods carefully
+
+HiTIMED, HiBED, EpiSCORE, MethylResolver, and methylCC require their own upstream packages, reference resources, and applicable tissues. ReFACTor returns unlabelled latent components, not named cell fractions. Before running an adapter, inspect its input type, dependency, support level, and licence requirements with `method_info()` and `list_methods()`.
+
+```r
+method_info("hitimed")
+method_info("refactor")
+
+# Illustrative only: use the correct tissue and upstream resources
+tumour_fit <- deconvolve_hitimed(beta, tumour_type = "BRCA", layer = 6L)
+latent_fit <- estimate_refactor(beta, k = 5L)
+```
+
+## Step 17: Respect the interpretation boundary
 
 Without matched CBC, FACS, sorted-cell measurements, known-mixture fractions, or another independent ground truth, you may report successful execution and estimated fractions, but not validated accuracy. Phenotype correlations from very small smoke-test subsets are not suitable for inference.
 
@@ -362,9 +444,10 @@ Without matched CBC, FACS, sorted-cell measurements, known-mixture fractions, or
 |---|---|
 | A method is not runnable | Inspect dependency fields in `list_methods()` and install the relevant optional package |
 | Too few common probes | Check platform, probe-ID format, and reference source; do not blindly lower thresholds |
-| Numeric matrix returned but not converged | Exclude it from the primary result; use a constrained alternative or inspect reference conditioning |
-| Negative fractions | Do not truncate and present them as the original solution; prefer a non-negative constrained method |
-| Fractions do not sum to one | Review method semantics and diagnostic warnings; exclude the result if inappropriate |
-| OOR P values are `NA` | Supply a compatible calibration distribution or report only raw scores |
-| Bootstrap is very slow | Time 20 replicates first, then run the planned analysis in a batch environment |
+| pGNNLS returns values but is not converged | Inspect `projected_gradient` and reference conditioning; investigate collinearity before increasing iterations |
+| OLS/ridge returns negative fractions | Retain the raw fit as sensitivity analysis; prefer a non-negative constrained primary method |
+| EpiDISH fractions do not sum to one | Confirm version 0.2.1 and `sum_to_one = TRUE`; audit `raw_estimates` and `backend_constraint` |
+| `houseman_cp` and `epidish_cp` are identical | This is the expected alias; do not count them as two algorithms |
+| OOR P values are `NA` | Check `calibration_status`; supply a compatible independent calibration distribution or report raw scores only |
+| CBS bootstrap is very slow | Keep `reuse_cbs_nu = TRUE`, use progress/ETA, and time 20 replicates first |
 | Results look plausible but truth is unavailable | Label them as unvalidated estimates; do not claim accuracy |

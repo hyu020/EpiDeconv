@@ -29,13 +29,16 @@ EpiDeconvHub does not process bisulfite-sequencing reads, deconvolve transcripto
 ## Installation
 
 ```r
-install.packages("EpiDeconvHub_0.2.0.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconvHub_0.2.1.tar.gz", repos = NULL, type = "source")
 ```
 
 Or install the current GitHub version:
 
 ```r
-remotes::install_github("hyu020/EpiDeconvHub")
+remotes::install_github(
+  "hyu020/EpiDeconvHub",
+  ref = "main"
+)
 ```
 
 Windows source installation requires the Rtools toolchain matching the installed R version. Optional upstream packages must be installed separately. EpiDeconvHub is GPL-3 licensed; restricted reference resources are not redistributed and third-party dependencies retain their own licences.
