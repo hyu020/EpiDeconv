@@ -40,6 +40,11 @@ remotes::install_github("hyu020/EpiDeconvHub")
 
 Windows source installation requires the Rtools toolchain matching the installed R version. Optional upstream packages must be installed separately. EpiDeconvHub is GPL-3 licensed; restricted reference resources are not redistributed and third-party dependencies retain their own licences.
 
+## Step-by-step user guides
+
+- [中文版：EpiDeconvHub 用户逐步指南](docs/USER_GUIDE_ZH.md)
+- [English: EpiDeconvHub Step-by-Step User Guide](docs/USER_GUIDE_EN.md)
+
 ## Minimal matrix workflow
 
 ```r
