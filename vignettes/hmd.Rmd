@@ -169,8 +169,11 @@ Matching is exact to the analysis context. Use logical `physical_validated` and
 numeric limits. Fine quantitative output requires `QUANTITATIVE_FINE`,
 `physical_validated = TRUE`, and `0 <= lod <= loq <= 1`. Values below LoQ are
 withheld in `quantitative_estimates`, while raw allocations are retained.
-Parent quantitative output requires `QUANTITATIVE_PARENT` and matching physical
-validation. This table describes evidence supplied by the user; setting a flag
+Parent quantitative output requires `QUANTITATIVE_PARENT`, matching physical
+validation, and valid limits `0 <= lod <= loq <= 1`. Below-LoQ parent values
+retain raw mass but have an `NA` quantitative value and a `BELOW_LOQ` flag;
+below-LoD values also have `BELOW_LOD`.
+This table describes evidence supplied by the user; setting a flag
 does not generate that evidence. Add `node_level = "fine"` or `"parent"` when
 labels overlap. Duplicate rows for the same context and level are rejected.
 
@@ -203,6 +206,9 @@ not thresholded reports. Bootstrap refits both stages unless parent masses are
 explicitly fixed; fixed-parent runs measure conditional sensitivity. Report
 calibration is not retrained inside replicates. Bootstrap intervals target
 ungated contributions and are not automatically calibrated confidence intervals.
+Non-converged or non-finite sample draws are excluded. `n_success` counts
+replicates valid for every sample; `n_success_by_sample` and `sample_failures`
+describe partially successful replicates without discarding valid samples.
 
 ## Save the different outputs
 

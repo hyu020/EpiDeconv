@@ -81,16 +81,16 @@ To install the 0.2 development branch:
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "v0.3.0",
+  ref = "v0.3.1",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-To install the 0.3.0 source tarball:
+To install the 0.3.1 source tarball:
 
 ```r
-install.packages("EpiDeconvHub_0.3.0.tar.gz",
+install.packages("EpiDeconvHub_0.3.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -462,7 +462,9 @@ bootstrap <- bootstrap_deconvolution(
 )
 
 bootstrap$n_success
+bootstrap$n_success_by_sample
 bootstrap$failures
+bootstrap$sample_failures
 bootstrap$runtime_seconds
 bootstrap$reused_cbs_nu
 ```
@@ -951,7 +953,12 @@ bootstrap_deconvolution(
 | `reuse_cbs_nu` | `TRUE`/`FALSE`; default `TRUE` | Reuse point-fit CBS tuning value |
 | `...` | Any `deconvolve()` arguments | For example `min_probes`, `engine`, and method-specific options |
 
-The result contains `point`, `draws`, `lower`, `upper`, `n_success`, `failures`, `runtime_seconds`, and `reused_cbs_nu`.
+The result contains `point`, `draws`, `lower`, `upper`, `n_success`, `n_success_by_sample`,
+`failures`, `sample_failures`, `runtime_seconds`, and `reused_cbs_nu`.
+`n_success` counts replicates finite and converged for every sample;
+`n_success_by_sample` counts successful replicates separately per sample.
+Non-converged or non-finite sample draws are excluded from intervals while valid samples remain.
+Partially successful replicates are also recorded in `failures`; inspect the usable count for each sample.
 
 ### `write_qc_report()`
 
@@ -1283,7 +1290,7 @@ writeLines(
 )
 ```
 
-# HMD: complete hierarchical workflow (0.3.0)
+# HMD: complete hierarchical workflow (0.3.1)
 
 ## The model and its units
 
@@ -1443,8 +1450,11 @@ Matching is exact to the analysis context. Use logical `physical_validated` and
 numeric limits. Fine quantitative output requires `QUANTITATIVE_FINE`,
 `physical_validated = TRUE`, and `0 <= lod <= loq <= 1`. Values below LoQ are
 withheld in `quantitative_estimates`, while raw allocations are retained.
-Parent quantitative output requires `QUANTITATIVE_PARENT` and matching physical
-validation. This table describes evidence supplied by the user; setting a flag
+Parent quantitative output requires `QUANTITATIVE_PARENT`, matching physical
+validation, and valid limits `0 <= lod <= loq <= 1`. Parent values below LoQ
+remain available as raw model mass but have an `NA` quantitative value and a
+`BELOW_LOQ` flag; values below LoD also have `BELOW_LOD`.
+This table describes evidence supplied by the user; setting a flag
 does not generate that evidence. Add `node_level = "fine"` or `"parent"` when
 labels overlap. Duplicate rows for the same context and level are rejected.
 

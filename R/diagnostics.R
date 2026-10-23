@@ -119,7 +119,11 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
 #'   bootstrap replicates. This avoids repeating the CBS tuning grid and can
 #'   substantially reduce runtime; set `FALSE` for a full retuning bootstrap.
 #' @param ... Passed to `deconvolve()`.
-#' @return Point estimate, bootstrap array and interval matrices.
+#' @return Point estimate, bootstrap array and interval matrices. `n_success`
+#'   counts replicates valid for every sample; `n_success_by_sample` counts
+#'   finite, converged replicates separately per sample. Invalid sample draws
+#'   are excluded from intervals and recorded in `sample_failures`. A partially
+#'   successful replicate retains valid samples and has a message in `failures`.
 #' @export
 bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
                                     n_boot = 200L, conf = 0.95, seed = 1L,
@@ -174,6 +178,8 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   draws <- array(NA_real_, dim = c(nrow(point$estimates), ncol(point$estimates), n_boot),
                  dimnames = c(dimnames(point$estimates), list(paste0("boot", seq_len(n_boot)))))
   failures <- stats::setNames(rep(NA_character_, n_boot), dimnames(draws)[[3L]])
+  sample_failures <- matrix(NA_character_, ncol(point$estimates), n_boot,
+    dimnames = list(colnames(point$estimates), dimnames(draws)[[3L]]))
   bootstrap_start <- proc.time()[[3L]]
   report_progress <- function(completed) {
     elapsed <- proc.time()[[3L]] - bootstrap_start
@@ -228,13 +234,30 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
     )
     if (inherits(fit, "error")) {
       failures[[b]] <- conditionMessage(fit)
+      sample_failures[, b] <- conditionMessage(fit)
     } else {
-      draws[, , b] <- fit$estimates[rownames(point$estimates), colnames(point$estimates)]
+      samples <- colnames(point$estimates)
+      values <- fit$estimates[rownames(point$estimates), samples, drop = FALSE]
+      converged <- vapply(samples, function(sample) {
+        isTRUE(fit$convergence[[sample]]$converged)
+      }, logical(1))
+      valid <- converged & colSums(is.finite(values)) == nrow(values)
+      if (any(valid)) draws[, valid, b] <- values[, valid, drop = FALSE]
+      for (j in which(!valid)) {
+        reason <- fit$convergence[[samples[j]]]$reason %||% "not_converged_or_nonfinite"
+        if (length(reason) != 1L || is.na(reason) || !nzchar(reason)) reason <- "not_converged_or_nonfinite"
+        sample_failures[j, b] <- as.character(reason)[1L]
+      }
+      if (any(!valid)) failures[[b]] <- paste0("Invalid sample draws: ",
+        paste(samples[!valid], collapse = ", "))
     }
     if (b %% progress_every == 0L || b == n_boot) report_progress(b)
   }
   n_success <- sum(is.na(failures))
-  if (!n_success) stop("Every bootstrap replicate failed.", call. = FALSE)
+  n_success_by_sample <- rowSums(is.na(sample_failures))
+  if (!any(n_success_by_sample > 0L)) {
+    stop("No finite, converged sample draws in any bootstrap replicate.", call. = FALSE)
+  }
   alpha <- (1 - conf) / 2
   quantile_or_na <- function(x, probability) {
     x <- x[is.finite(x)]
@@ -250,6 +273,8 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   }
   structure(list(point = point, draws = draws, lower = lower, upper = upper,
                  conf = conf, method = method, n_success = n_success,
+                 n_success_by_sample = n_success_by_sample,
+                 sample_failures = sample_failures,
                  calibration_factor = calibration_factor,
                  reused_cbs_nu = reused_nu,
                  interval_target = if (identical(method, "hmd")) "ungated_profile_contribution" else "estimate",

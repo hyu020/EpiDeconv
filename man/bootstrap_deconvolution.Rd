@@ -48,7 +48,11 @@ substantially reduce runtime; set `FALSE` for a full retuning bootstrap.}
 \item{...}{Passed to `deconvolve()`.}
 }
 \value{
-Point estimate, bootstrap array and interval matrices.
+Point estimate, bootstrap array and interval matrices. \code{n_success}
+counts replicates valid for every sample; \code{n_success_by_sample} counts
+finite, converged replicates separately per sample. Invalid sample draws
+are excluded from intervals and recorded in \code{sample_failures}. A partially
+successful replicate retains valid samples and has a message in \code{failures}.
 }
 \description{
 Probe bootstrap confidence intervals for deconvolution

@@ -81,16 +81,16 @@ EpiDeconvHub 接受：
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "v0.3.0",
+  ref = "v0.3.1",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-如果使用 0.3.0 源码包：
+如果使用 0.3.1 源码包：
 
 ```r
-install.packages("EpiDeconvHub_0.3.0.tar.gz",
+install.packages("EpiDeconvHub_0.3.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -462,7 +462,9 @@ bootstrap <- bootstrap_deconvolution(
 )
 
 bootstrap$n_success
+bootstrap$n_success_by_sample
 bootstrap$failures
+bootstrap$sample_failures
 bootstrap$runtime_seconds
 bootstrap$reused_cbs_nu
 ```
@@ -951,7 +953,10 @@ bootstrap_deconvolution(
 | `reuse_cbs_nu` | `TRUE`/`FALSE`；默认`TRUE` | CBS是否复用点估计选择的nu |
 | `...` | 所有`deconvolve()`参数 | 例如`min_probes`、`engine`、方法专属参数 |
 
-返回`point`、`draws`、`lower`、`upper`、`n_success`、`failures`、`runtime_seconds`和`reused_cbs_nu`。
+返回`point`、`draws`、`lower`、`upper`、`n_success`、`n_success_by_sample`、`failures`、`sample_failures`、`runtime_seconds`和`reused_cbs_nu`。
+`n_success`只统计所有样本均有限且收敛的重复；`n_success_by_sample`统计逐样本成功次数。
+未收敛或非有限的样本重复不进入区间，其他有效样本继续保留。部分成功的重复也记录在`failures`中；
+使用区间时应核对每个样本的有效重复数。
 
 ### `write_qc_report()`
 
@@ -1284,7 +1289,7 @@ writeLines(
 ```
 
 
-# HMD：分层质量守恒反卷积完整教程（0.3.0）
+# HMD：分层质量守恒反卷积完整教程（0.3.1）
 
 HMD 先确定父级质量，再对全部子类同时求解非负全局二次规划，使每个父级的
 子类总量严格等于其固定质量。默认 child_cone 使用子类 NNLS、总量归一及父级聚合；
@@ -1448,7 +1453,9 @@ status、physical_validated、lod、loq。physical_validated 为逻辑值，lod/
 
 子类物理定量要求 status=QUANTITATIVE_FINE、实际物理验证成立且
 0≤lod≤loq≤1。低于 LoQ 的物理报告值为 NA，原始模型分配保留；
-BELOW_LOD、BELOW_LOQ 是标志位。父级定量要求 QUANTITATIVE_PARENT 及匹配验证。
+BELOW_LOD、BELOW_LOQ 是标志位。父级定量要求 QUANTITATIVE_PARENT、匹配验证及有效的
+`0 <= lod <= loq <= 1`。低于父级LoQ时保留原始模型质量，定量值为NA并记录BELOW_LOQ；
+低于父级LoD时另记录BELOW_LOD。
 这张表用于描述已经提供的证据，填写 TRUE 不会产生新的实验证据。
 
 本接口使用 QUANTITATIVE_FINE、QUANTITATIVE_PARENT、FINE_FINGERPRINT_SCORE、

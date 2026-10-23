@@ -1,3 +1,12 @@
+# EpiDeconvHub 0.3.1
+
+- Apply validated LoD/LoQ limits to parent quantitative output as well as fine
+  nodes. Retain raw parent contributions and flag withheld values below LoQ.
+- Exclude non-converged and non-finite sample draws from bootstrap intervals.
+  Report sample-level successful counts and failure reasons while preserving
+  valid samples from partially successful replicates.
+- Remove the duplicated HMD introduction from the README.
+
 # EpiDeconvHub 0.3.0
 
 - Add hierarchical mass-preserving deconvolution through `method = "hmd"`

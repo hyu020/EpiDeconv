@@ -5,6 +5,6 @@ bibentry(
   title = "EpiDeconvHub: Unified Deconvolution for Illumina DNA Methylation Microarrays",
   author = c(person("hyu020")),
   year = "2026",
-  note = "R package version 0.3.0",
+  note = "R package version 0.3.1",
   url = "https://github.com/hyu020/EpiDeconvHub"
 )

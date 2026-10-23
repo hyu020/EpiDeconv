@@ -54,6 +54,12 @@ calibrate_hmd_reporting <- function(input, reference, truth, groups = NULL,
     class = "HMDReportingCalibration")
 }
 
+.hmd_quantitative_capability <- function(cap, status) {
+  nrow(cap) == 1L && cap$status == status && isTRUE(cap$physical_validated) &&
+    is.finite(cap$lod) && is.finite(cap$loq) && cap$lod >= 0 &&
+    cap$loq >= cap$lod && cap$loq <= 1
+}
+
 .hmd_reporting <- function(result, reference, calibration, capability, ood_cutoff) {
   latent <- result$estimates
   G <- .hmd_group_matrix(result$groups)
@@ -108,9 +114,7 @@ calibrate_hmd_reporting <- function(input, reference, truth, groups = NULL,
     cap <- capability[capability$node == rownames(latent)[k] & capability$node_level == "fine", , drop = FALSE]
     if (!nrow(cap)) next
     if (cap$status == "UNRESOLVED_PARENT_FALLBACK") state[k, ] <- cap$status
-    valid <- cap$status == "QUANTITATIVE_FINE" && isTRUE(cap$physical_validated) &&
-      is.finite(cap$lod) && is.finite(cap$loq) && cap$lod >= 0 &&
-      cap$loq >= cap$lod && cap$loq <= 1
+    valid <- .hmd_quantitative_capability(cap, "QUANTITATIVE_FINE")
     if (valid) {
       state[k, ] <- "QUANTITATIVE_FINE"
       flags[k, ] <- "NODE_PHYSICAL_CALIBRATION"
@@ -155,18 +159,33 @@ calibrate_hmd_reporting <- function(input, reference, truth, groups = NULL,
       status = state[, j], flags = flags[, j],
       unit = ifelse(q, "physically_calibrated_fraction", "profile_contribution"))
     pstate <- rep("UNRESOLVED_PARENT_FALLBACK", nrow(G))
+    pvalue <- rep(NA_real_, nrow(G))
+    pflags <- rep("PARENT_QUANTIFICATION_NOT_CALIBRATED", nrow(G))
+    pv <- result$parent_estimates[, j]
     if (!is.null(capability)) for (k in seq_len(nrow(G))) {
       cap <- capability[capability$node == rownames(G)[k] & capability$node_level == "parent", , drop = FALSE]
-      if (nrow(cap) && cap$status == "QUANTITATIVE_PARENT" && isTRUE(cap$physical_validated)) pstate[k] <- "QUANTITATIVE_PARENT"
+      if (.hmd_quantitative_capability(cap, "QUANTITATIVE_PARENT")) {
+        pstate[k] <- "QUANTITATIVE_PARENT"
+        pflags[k] <- "NODE_PHYSICAL_CALIBRATION"
+        if (is.finite(pv[k])) {
+          if (pv[k] >= cap$loq) pvalue[k] <- pv[k] else {
+            pflags[k] <- paste0(pflags[k], ";BELOW_LOQ")
+            if (pv[k] < cap$lod) pflags[k] <- paste0(pflags[k], ";BELOW_LOD")
+          }
+        }
+      }
     }
-    if (abstain[j]) pstate[] <- "FULL_ABSTAIN_OOD"
-    pv <- result$parent_estimates[, j]
+    if (abstain[j]) {
+      pstate[] <- "FULL_ABSTAIN_OOD"
+      pvalue[] <- NA_real_
+      pflags[] <- flags[1L, j]
+    }
     parent <- data.frame(sample = colnames(latent)[j], node = rownames(G),
       parent = NA_character_, node_level = "parent", raw_estimate = pv,
-      reported_value = ifelse(pstate == "QUANTITATIVE_PARENT", pv, NA_real_),
-      reported_contribution = NA_real_, quantitative_estimate = ifelse(pstate == "QUANTITATIVE_PARENT", pv, NA_real_),
+      reported_value = pvalue,
+      reported_contribution = NA_real_, quantitative_estimate = pvalue,
       unresolved_parent_mass = qunresolved[, j], status = pstate,
-      flags = ifelse(pstate == "QUANTITATIVE_PARENT", "NODE_PHYSICAL_CALIBRATION", "PARENT_QUANTIFICATION_NOT_CALIBRATED"),
+      flags = pflags,
       unit = ifelse(pstate == "QUANTITATIVE_PARENT", "physically_calibrated_fraction", "profile_contribution"))
     out <- rbind(child, parent)
     out$specimen <- result$specimen

@@ -59,43 +59,6 @@ available. Mass conservation does not establish zero false positives.
   marker-set bootstrap intervals;
 - creates an auditable HTML QC report.
 
-## HMD: hierarchical mass-preserving deconvolution
-
-Version 0.3.0 adds HMD as an independent native backend. It fixes parent masses
-and solves one global non-negative quadratic program under exact parent constraints.
-Raw model contributions, training-threshold reports, physical quantities and
-unresolved parent mass are returned separately. Existing methods and the
-conditional-beta hierarchical interface remain available.
-
-```r
-library(EpiDeconvHub)
-read_example <- function(name) as.matrix(read.delim(
-  system.file("extdata", name, package = "EpiDeconvHub"),
-  row.names = 1, check.names = FALSE
-))
-X <- read_example("hmd_example_reference.tsv")
-beta <- read_example("hmd_example_beta.tsv")
-mapping <- read.delim(system.file("extdata", "hmd_example_groups.tsv", package = "EpiDeconvHub"))
-reference <- create_hierarchical_reference(
-  create_reference(X, "hmd_synthetic_v1", "synthetic"),
-  setNames(mapping$parent, mapping$child)
-)
-fit <- deconvolve(beta, reference, method = "hmd")
-fit$parent_estimates
-fit$numerical_diagnostics
-fit$node_results
-```
-
-The example is synthetic and needs no downloaded reference. See the bilingual
-guides for a complete twelve-subtype blood workflow using EpiDISH references,
-all HMD parameters, reporting calibration, bootstrap and separate output exports.
-The installed tutorial is available with `vignette("hmd", package = "EpiDeconvHub")`.
-
-Without matching physical calibration, `estimates` remains a model profile
-allocation and `quantitative_estimates` is `NA`. Without reporting thresholds,
-all gated mass remains unresolved within its parent; raw allocations remain
-available. Mass conservation does not establish zero false positives.
-
 ## What it does not do
 
 EpiDeconvHub does not process bisulfite-sequencing reads, deconvolve transcriptomes, infer spatial composition or provide a clinical diagnostic. A fitted fraction is not considered valid merely because a solver converged: tissue/reference compatibility and OOR diagnostics must also be reviewed.
@@ -103,7 +66,7 @@ EpiDeconvHub does not process bisulfite-sequencing reads, deconvolve transcripto
 ## Installation
 
 ```r
-install.packages("EpiDeconvHub_0.3.0.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconvHub_0.3.1.tar.gz", repos = NULL, type = "source")
 ```
 
 Or install the current GitHub version:
@@ -111,7 +74,7 @@ Or install the current GitHub version:
 ```r
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "v0.3.0"
+  ref = "v0.3.1"
 )
 ```
 

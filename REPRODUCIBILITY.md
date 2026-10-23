@@ -12,7 +12,7 @@ install.packages(c("Rcpp", "RcppArmadillo", "nnls", "quadprog", "testthat", "kni
 
 ```sh
 R CMD build EpiDeconvHub
-R CMD check --no-manual EpiDeconvHub_0.3.0.tar.gz
+R CMD check --no-manual EpiDeconvHub_0.3.1.tar.gz
 ```
 
 ## Frozen full adapter environment

@@ -139,3 +139,45 @@ test_that("multi-method, recommendations and bootstrap use the hierarchy", {
   write_qc_report(fits$hmd, a$reference, file)
   expect_match(paste(readLines(file), collapse = ""), "Unresolved model mass")
 })
+
+test_that("parent physical quantities enforce valid limits and preserve raw mass", {
+  a <- hmd_fixture()
+  cap <- data.frame(node = "ParentA", node_level = "parent", reference_id = a$reference$id,
+    specimen = "blood", platform = "unknown", denominator = "within_reference",
+    status = "QUANTITATIVE_PARENT", physical_validated = TRUE, lod = .1, loq = .3)
+  fit <- deconvolve_hmd(a$beta, a$reference, capability = cap, specimen = "blood")
+  nodes <- subset(fit$node_results, node_level == "parent" & node == "ParentA")
+  expect_equal(nodes$raw_estimate, unname(fit$parent_estimates["ParentA", ]))
+  below <- nodes$raw_estimate < cap$loq
+  expect_true(all(is.na(nodes$quantitative_estimate[below])))
+  expect_true(all(grepl("BELOW_LOQ", nodes$flags[below])))
+  expect_true(all(grepl("BELOW_LOD", nodes$flags[nodes$raw_estimate < cap$lod])))
+  expect_equal(nodes$quantitative_estimate[!below], nodes$raw_estimate[!below])
+  cap$loq <- .05
+  invalid <- deconvolve_hmd(a$beta, a$reference, capability = cap, specimen = "blood")
+  expect_true(all(is.na(subset(invalid$node_results, node_level == "parent")$quantitative_estimate)))
+})
+
+test_that("bootstrap retains valid samples and counts only converged draws", {
+  a <- hmd_fixture()
+  bad <- a$beta
+  bad[, 1] <- NA_real_
+  boot <- bootstrap_deconvolution(bad, a$reference, method = "hmd", n_boot = 3,
+    seed = 27, progress = FALSE)
+  expect_equal(boot$n_success, 0)
+  expect_equal(unname(boot$n_success_by_sample), c(0, rep(3, 7)))
+  expect_true(all(is.na(boot$draws[, 1, ])))
+  expect_true(all(is.finite(boot$draws[, -1, ])))
+  expect_true(all(boot$sample_failures[1, ] == "INSUFFICIENT_PROBES"))
+  expect_true(all(is.na(boot$sample_failures[-1, ])))
+  expect_true(all(is.na(boot$lower[, 1])))
+  expect_true(all(is.finite(boot$lower[, -1])))
+})
+
+test_that("bootstrap excludes numerical uncertainty even when estimates are finite", {
+  a <- hmd_fixture()
+  mixed <- a$beta[, 8, drop = FALSE]
+  expect_error(bootstrap_deconvolution(mixed, a$reference, method = "hmd",
+    solver = "projected_gradient", max_iter = 1, n_boot = 3,
+    seed = 9, progress = FALSE), "No finite, converged")
+})
