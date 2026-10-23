@@ -54,6 +54,19 @@ test_that("missing probes affect only their sample", {
   expect_true(is.na(oor$oor_score[1]))
 })
 
+test_that("tiny positive parents remain finite under the constrained fallback", {
+  project <- EpiDeconvHub:::.hmd_simplex
+  expect_equal(sum(project(c(-.2, -.4), 1e-30)) / 1e-30, 1, tolerance = 1e-12)
+  a <- hmd_fixture()
+  p <- matrix(c(.4, 1e-30, .6), 3, 1,
+    dimnames = list(c("ParentA", "ParentB", "ParentC"), "Sample1"))
+  fit <- deconvolve_hmd(a$beta[, 1, drop = FALSE], a$reference,
+    parent_estimates = p, solver = "projected_gradient")
+  expect_true(all(is.finite(fit$estimates)))
+  expect_equal(sum(fit$estimates[3:4, 1]) / 1e-30, 1, tolerance = 1e-8)
+  expect_true(fit$convergence[[1]]$converged)
+})
+
 test_that("duplicate children retain feasible parents without a uniqueness claim", {
   a <- hmd_fixture()
   X <- cbind(a$reference$matrix, Copy = a$reference$matrix[, 1])

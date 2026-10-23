@@ -1,5 +1,8 @@
 .hmd_simplex <- function(v, mass) {
   if (mass == 0) return(rep(0, length(v)))
+  if (length(v) == 1L) return(mass)
+  # Translation invariance avoids cancellation for tiny positive parent masses.
+  v <- v - max(v)
   u <- sort(v, decreasing = TRUE)
   cs <- cumsum(u)
   rho <- max(which(u - (cs - mass) / seq_along(u) > 0))

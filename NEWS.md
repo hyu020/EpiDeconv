@@ -4,6 +4,7 @@
   and `deconvolve_hmd()`, with normalized-child or centroid parent estimates,
   supplied parent masses, weighted fixed-parent QP and constrained fallback.
 - Add hierarchical references and training-null report-threshold calibration.
+- Stabilize mass-simplex projections for very small positive parent masses.
 - Keep raw contributions, gated reports, physical quantitative values and
   unresolved-parent mass separate, with per-node states and numerical diagnostics.
 - Support HMD in multi-method analysis, bootstrap, recommendations and HTML reports.
