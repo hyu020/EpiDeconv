@@ -1,0 +1,222 @@
+---
+title: "Hierarchical mass-preserving deconvolution with HMD"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Hierarchical mass-preserving deconvolution with HMD}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+## The model and its units
+
+HMD estimates model contributions from DNA methylation beta values using an
+explicit child-to-parent hierarchy. Stage 1 defaults to non-negative least
+squares on child reference profiles followed by closure and parent aggregation
+(`child_cone`). Stage 2 solves one global quadratic program with non-negative
+children and exact fixed-parent mass constraints. `centroid` is an alternative
+parent-centroid strategy. Optional weights apply to Stage 2, not Stage 1.
+
+For the scaled weighted Gram matrix `D` and target `d`, Stage 2 minimizes
+`z' D z / 2 - d' z` subject to `z >= 0` and `G z = p`, where `G` maps each child
+to one parent and `p` contains the fixed masses. The effective numerical ridge
+is `max(lambda, 1e-10)`. The active-set QP backend has a projected-gradient
+fallback solving the same constrained problem.
+
+Raw contributions, threshold-based reports and physically calibrated quantities
+are different outputs. A closed reference-model allocation is not automatically
+a physical cell-count fraction. Reference composition, DNA contribution and
+cell-count denominators must be distinguished.
+
+## Run the bundled example
+
+The bundled matrices are synthetic, with known contributions and an explicit
+hierarchy. They illustrate interfaces and accounting; they are not biological
+reference data or physical calibration materials.
+
+```{r example}
+library(EpiDeconvHub)
+read_example <- function(name) {
+  as.matrix(read.delim(
+    system.file("extdata", name, package = "EpiDeconvHub"),
+    row.names = 1, check.names = FALSE
+  ))
+}
+X <- read_example("hmd_example_reference.tsv")
+beta <- read_example("hmd_example_beta.tsv")
+truth <- read_example("hmd_example_truth.tsv")
+mapping <- read.delim(system.file(
+  "extdata", "hmd_example_groups.tsv", package = "EpiDeconvHub"
+))
+groups <- setNames(mapping$parent, mapping$child)
+reference <- create_reference(X, "hmd_synthetic_v1", "synthetic")
+reference <- create_hierarchical_reference(reference, groups)
+input <- read_methylation(beta, platform = "unknown")
+fit <- deconvolve(input, reference, method = "hmd")
+fit
+fit$numerical_diagnostics
+```
+
+The mapping is matched by child names, not vector position. A parent may share
+a label with a child; long outputs distinguish them using `node_level`.
+
+```{r accounting}
+fit$parent_estimates
+fit$reported_contributions
+fit$unresolved_mass
+head(fit$node_results)
+stopifnot(max(fit$numerical_diagnostics$mass_error) <= 1e-8)
+```
+
+Without reporting calibration, the reporting ledger leaves all model mass
+unreported within its parent. `estimates` still contains the ungated model
+allocations. `quantitative_estimates` remains `NA` without matching physical
+calibration. Missing reports do not establish a biological absence.
+
+## Training-only reporting thresholds
+
+```{r training-calibration}
+calibration <- calibrate_hmd_reporting(
+  input, reference, truth, probability = .95, specimen = "synthetic"
+)
+fit_reported <- deconvolve_hmd(
+  input, reference, reporting_calibration = calibration, specimen = "synthetic"
+)
+calibration$thresholds
+fit_reported$reported_contributions
+fit_reported$unresolved_mass
+```
+
+This tiny demonstration reuses the example to explain the API. In a real
+analysis, construct thresholds from designated training/calibration mixtures
+and evaluate reporting on separate material. Exact zeros in `truth` define
+null allocations; a child without usable nulls receives an infinite threshold.
+The quantile uses type 1. These thresholds are not physical LoD or LoQ.
+Reference values, groups, platform, preprocessing metadata, specimen,
+denominator, parent strategy, ridge and weights must match the calibration.
+Sample-specific weight matrices cannot silently transfer to a differently
+weighted cohort. Set `reference$metadata$preprocessing` to the protocol label.
+
+## A real twelve-subtype blood reference
+
+EpiDISH supplies the published Salas-derived twelve-subtype references:
+`cent12CT.m` for EPIC and `cent12CT450k.m` for 450K. Load them from the installed
+upstream package instead of copying a local research file. Consult
+`help("cent12CT.m", package = "EpiDISH")`, `citation("EpiDISH")` and its source
+references. EpiDISH is an optional dependency for this resource workflow;
+HMD itself uses nnls and quadprog.
+
+```{r real-reference, eval=FALSE}
+if (!requireNamespace("EpiDISH", quietly = TRUE)) {
+  if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+  BiocManager::install("EpiDISH")
+}
+resource <- new.env(parent = baseenv())
+data("cent12CT.m", package = "EpiDISH", envir = resource)
+X_blood <- resource$cent12CT.m
+groups_blood <- c(
+  CD4Tnv = "T", Baso = "Granulocyte", CD4Tmem = "T", Bmem = "B",
+  Bnv = "B", Treg = "T", CD8Tmem = "T", CD8Tnv = "T",
+  Eos = "Granulocyte", NK = "NK", Neu = "Granulocyte", Mono = "Monocyte_DC"
+)
+reference_blood <- create_hierarchical_reference(
+  create_reference(X_blood, "EpiDISH_cent12CT", "adult blood",
+                   platform = "EPICv1",
+                   metadata = list(source = "EpiDISH::cent12CT.m")),
+  groups_blood
+)
+beta_blood <- as.matrix(read.delim(
+  file.path("data", "blood_beta.tsv"), row.names = 1, check.names = FALSE
+))
+input_blood <- read_methylation(beta_blood, platform = "EPICv1")
+check_compatibility(input_blood, reference_blood)
+fit_blood <- deconvolve(input_blood, reference_blood, method = "hmd", specimen = "whole_blood")
+```
+
+For 450K, load `cent12CT450k.m` and declare `platform = "450K"`. EPIC v2 probe-ID
+harmonization does not establish biological or technical transfer validation;
+declare compatibility only with appropriate evidence. The twelve mutually
+exclusive identity profiles in this example are not twenty-eight independently
+quantifiable cell states. PBMC, whole-blood and buffy-coat denominators differ.
+Resource details: [EpiDISH](https://bioconductor.org/packages/EpiDISH/),
+[twelve-subtype reference study](https://doi.org/10.1186/s13073-023-01211-5).
+
+## Full HMD controls
+
+Use `help("deconvolve_hmd")` for every argument. The defaults are
+`parent_strategy = "child_cone"`, `parent_estimates = NULL`, `weights = NULL`,
+`lambda = 0`, `reporting_calibration = NULL`, `capability = NULL`,
+`specimen = "unspecified"`, `denominator = "within_reference"`,
+`min_probes = 50`, `min_retention = .5`, `tol = 1e-8`, `max_iter = 20000`,
+`solver = "auto"`, `ood_cutoff = Inf`, and `progress = FALSE`.
+`groups = NULL` uses the mapping in the reference.
+
+`parent_estimates` must name every parent and sample. Column sums may be below
+one; these masses are preserved without closure. `solver = "projected_gradient"`
+directly selects the fallback for sensitivity analysis. Numerical diagnostics
+report feasibility and KKT stationarity; they do not demonstrate identifiability.
+An unsuccessful or insufficiently covered sample does not stop other samples.
+No arbitrary small-parent fraction gate is imposed.
+
+## Physical calibration and machine-readable states
+
+`capability` is an optional data frame with `node`, `reference_id`, `specimen`,
+`platform`, `denominator`, `status`, `physical_validated`, `lod` and `loq`.
+Matching is exact to the analysis context. Use logical `physical_validated` and
+numeric limits. Fine quantitative output requires `QUANTITATIVE_FINE`,
+`physical_validated = TRUE`, and `0 <= lod <= loq <= 1`. Values below LoQ are
+withheld in `quantitative_estimates`, while raw allocations are retained.
+Parent quantitative output requires `QUANTITATIVE_PARENT` and matching physical
+validation. This table describes evidence supplied by the user; setting a flag
+does not generate that evidence. Add `node_level = "fine"` or `"parent"` when
+labels overlap. Duplicate rows for the same context and level are rejected.
+
+HMD uses `QUANTITATIVE_FINE`, `QUANTITATIVE_PARENT`, `FINE_FINGERPRINT_SCORE`,
+`UNRESOLVED_PARENT_FALLBACK` and `FULL_ABSTAIN_OOD`. The wider vocabulary reserves
+`FUNCTIONAL_STATE_SCORE` for independently defined state assays; HMD does not
+derive RNA states from mixture fractions. `BELOW_LOD` and `BELOW_LOQ` are flags.
+An explicit externally calibrated `ood_cutoff` can withhold node reports while
+preserving raw allocations. The default performs no calibrated OOD rejection.
+
+## Compare methods and inspect sensitivity
+
+```{r comparison}
+fits <- deconvolve_many(
+  input, reference, methods = c("hmd", "pgnnls"),
+  method_args = list(hmd = list(lambda = .001))
+)
+select_best_result(fits)
+boot <- bootstrap_deconvolution(
+  input, reference, method = "hmd", n_boot = 5, seed = 7, progress = FALSE
+)
+boot$interval_target
+```
+
+HMD counts as one independent backend. Recommendations require an explicit
+hierarchy; they do not automatically rank HMD first. Compare the same reference,
+nodes, denominator and output target. A partial-mass or abstained HMD result
+requires a separate matched-target comparison. Selection uses ungated allocations,
+not thresholded reports. Bootstrap refits both stages unless parent masses are
+explicitly fixed; fixed-parent runs measure conditional sensitivity. Report
+calibration is not retrained inside replicates. Bootstrap intervals target
+ungated contributions and are not automatically calibrated confidence intervals.
+
+## Save the different outputs
+
+```{r export, eval=FALSE}
+dir.create("results", showWarnings = FALSE)
+write.csv(fit$estimates, file.path("results", "hmd_model_contributions.csv"))
+write.csv(fit_reported$reported_contributions, file.path("results", "hmd_reported_contributions.csv"))
+write.csv(fit_reported$unresolved_mass, file.path("results", "hmd_unresolved_mass.csv"))
+write.csv(fit$quantitative_estimates, file.path("results", "hmd_physical_quantities.csv"))
+write.csv(fit$node_results, file.path("results", "hmd_nodes.csv"), row.names = FALSE)
+write_qc_report(fit, reference, file.path("results", "hmd_report.html"), input = input)
+```
+
+Mass conservation does not eliminate statistical misallocation. Performance
+depends on reference, material, resolution and calibration design. Finite
+numerical outputs, structural-zero false positives, reporting sensitivity and
+physical quantification must be evaluated separately.

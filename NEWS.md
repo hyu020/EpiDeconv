@@ -1,3 +1,16 @@
+# EpiDeconvHub 0.3.0
+
+- Add hierarchical mass-preserving deconvolution through `method = "hmd"`
+  and `deconvolve_hmd()`, with normalized-child or centroid parent estimates,
+  supplied parent masses, weighted fixed-parent QP and constrained fallback.
+- Add hierarchical references and training-null report-threshold calibration.
+- Keep raw contributions, gated reports, physical quantitative values and
+  unresolved-parent mass separate, with per-node states and numerical diagnostics.
+- Support HMD in multi-method analysis, bootstrap, recommendations and HTML reports.
+- Provide synthetic examples, a complete installed HMD tutorial and expanded
+  bilingual guides, including published twelve-subtype blood reference workflows.
+- Preserve existing method interfaces and numerical fixes from 0.2.1.
+
 # EpiDeconvHub 0.2.1
 
 - Add percentage, elapsed-time, ETA, failure-count and callback progress for

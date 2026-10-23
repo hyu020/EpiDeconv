@@ -48,6 +48,18 @@ write_qc_report <- function(result, reference, file, input = NULL,
                          cohort_relative_oor_z = unname(diag$oor_residual_z))
   if (!is.null(input)) residual <- merge(residual, diagnose_oor(input, result, reference), by = "sample_id", all = TRUE)
   recommendation_html <- if (is.null(recommendations)) "<p>Not supplied.</p>" else .html_table(recommendations)
+  hmd_html <- if (!identical(result$method, "hmd")) character() else c(
+    "<h2>HMD hierarchy and reporting</h2>",
+    "<p>Raw allocations are model profile contributions. Reporting thresholds, physical quantification and numerical feasibility are separate.</p>",
+    paste0("<p>Reporting: ", .html_escape(result$reporting_status),
+           "; denominator: ", .html_escape(result$denominator), "</p>"),
+    "<details open><summary>Fixed parent masses</summary>",
+    .html_table(data.frame(parent = rownames(result$parent_estimates), result$parent_estimates)), "</details>",
+    "<details open><summary>Unresolved model mass after reporting gates</summary>",
+    .html_table(data.frame(parent = rownames(result$unresolved_mass), result$unresolved_mass)), "</details>",
+    "<details><summary>Numerical diagnostics</summary>", .html_table(result$numerical_diagnostics), "</details>",
+    "<details><summary>Node values, units, states and flags</summary>", .html_table(result$node_results), "</details>"
+  )
   html <- c(
     "<!doctype html><html><head><meta charset='utf-8'>",
     paste0("<title>", .html_escape(title), "</title>"),
@@ -56,7 +68,9 @@ write_qc_report <- function(result, reference, file, input = NULL,
     paste0("<p>Generated: ", .html_escape(Sys.time()), "</p>"),
     if (length(diag$warnings)) paste0("<div class='warn'><b>Warnings:</b> ", .html_escape(paste(diag$warnings, collapse = "; ")), "</div>") else "<p>No diagnostic warnings.</p>",
     "<h2>Run summary</h2>", .html_table(summary),
-    "<details open><summary>Estimated cell fractions</summary>", .html_table(fractions), "</details>",
+    if (identical(result$method, "hmd")) "<details open><summary>Ungated model profile contributions</summary>" else
+      "<details open><summary>Estimated cell fractions</summary>", .html_table(fractions), "</details>",
+    hmd_html,
     "<details><summary>Residual and OOR diagnostics</summary>", .html_table(residual), "</details>",
     "<details><summary>Reference VIF</summary>", .html_table(data.frame(cell_type = names(diag$reference_vif), VIF = diag$reference_vif)), "</details>",
     "<details><summary>Recommendation ranking</summary>", recommendation_html, "</details>",

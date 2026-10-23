@@ -36,5 +36,6 @@ hierarchical_deconvolution(
 Hierarchical result.
 }
 \description{
-Two-stage hierarchical tumour deconvolution
+This conditional-beta workflow is distinct from [deconvolve_hmd()], which
+solves a global quadratic program conditional on fixed parent masses.
 }

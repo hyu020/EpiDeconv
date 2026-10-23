@@ -40,6 +40,7 @@ diagnose_deconvolution <- function(result, reference) {
     negative_fraction = negative_fraction,
     minimum_estimate = minimum_estimate,
     reconstruction_rmse = residual,
+    parent_mass_error = result$numerical_diagnostics$mass_error %||% NULL,
     oor_residual_z = oor_z,
     warnings = unique(c(
       if (!is.na(condition_number) && condition_number > 1000) "ill_conditioned_reference" else NULL,
@@ -75,6 +76,7 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
   baseline <- sweep(x, 1L, rowMeans(A, na.rm = TRUE), `-`)
   score <- sqrt(colSums(residual^2, na.rm = TRUE) /
                   pmax(colSums(baseline^2, na.rm = TRUE), .Machine$double.eps))
+  score[colSums(is.finite(residual)) == 0L] <- NA_real_
   empirical_p <- rep(NA_real_, length(score))
   if (!is.null(calibration)) {
     calibration <- calibration[is.finite(calibration)]
@@ -198,10 +200,30 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
     rownames(xb) <- rownames(Ab) <- ids
     rb <- create_reference(Ab, paste0(reference$id, "_bootstrap"),
                            reference$tissue, reference$platform)
+    current_dots <- bootstrap_dots
+    current_dots$min_retention <- 0
+    if (identical(method, "hmd")) {
+      rb <- create_hierarchical_reference(rb, point$groups)
+      current_dots$reporting_calibration <- FALSE
+      current_dots$capability <- NULL
+      current_dots$ood_cutoff <- Inf
+      current_dots$progress <- FALSE
+      if (!is.null(bootstrap_dots$weights)) {
+        w <- .hmd_weights(bootstrap_dots$weights, reference, probes, colnames(input$beta))
+        if (is.matrix(w)) {
+          w <- w[idx, , drop = FALSE]
+          rownames(w) <- ids
+        } else {
+          w <- w[idx]
+          names(w) <- ids
+        }
+        current_dots$weights <- w
+      }
+    }
     fit <- tryCatch(
       do.call(deconvolve,
               c(list(input = read_methylation(xb, input$platform), reference = rb,
-                     method = method, min_retention = 0), bootstrap_dots)),
+                     method = method), current_dots)),
       error = function(e) e
     )
     if (inherits(fit, "error")) {
@@ -230,6 +252,7 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
                  conf = conf, method = method, n_success = n_success,
                  calibration_factor = calibration_factor,
                  reused_cbs_nu = reused_nu,
+                 interval_target = if (identical(method, "hmd")) "ungated_profile_contribution" else "estimate",
                  runtime_seconds = proc.time()[[3L]] - bootstrap_start,
                  failures = failures), class = "MethDeconvBootstrap")
 }

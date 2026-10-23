@@ -33,7 +33,7 @@ deconvolve <- function(input, reference = NULL,
                                   "elastic_net", "epidish_rpc",
                                   "epidish_cp", "epidish_cbs", "houseman_cp",
                                   "methylcc", "refactor", "episcore", "hitimed",
-                                  "hibed", "methylresolver"),
+                                  "hibed", "methylresolver", "hmd"),
                        sum_to_one = TRUE, min_probes = 50L, min_retention = 0.5,
                        engine = c("auto", "R", "cpp"),
                        coefficient_policy = c("auto", "raw", "truncate", "simplex"), ...) {
@@ -45,6 +45,17 @@ deconvolve <- function(input, reference = NULL,
   if (length(reserved)) {
     stop("Do not pass reserved arguments through ...: ", paste(reserved, collapse = ", "),
          call. = FALSE)
+  }
+  if (method == "hmd") {
+    if (!coefficient_policy %in% c("auto", "raw")) {
+      stop("HMD preserves fixed-parent constraints; coefficient_policy must be 'auto' or 'raw'.", call. = FALSE)
+    }
+    if (engine == "cpp") stop("HMD uses the R/quadprog engine; use engine = 'auto' or 'R'.", call. = FALSE)
+    if (!isTRUE(sum_to_one) && is.null(dots$parent_estimates)) {
+      stop("For a partial HMD mass supply parent_estimates explicitly; sum_to_one = FALSE alone is ambiguous.", call. = FALSE)
+    }
+    return(do.call(deconvolve_hmd, c(list(input = input, reference = reference,
+      min_probes = min_probes, min_retention = min_retention), dots)))
   }
   if (method == "hitimed") {
     if (is.null(dots$tumour_type)) {
@@ -249,12 +260,18 @@ print.MethDeconvResult <- function(x, ...) {
   cat(" samples:   ", ncol(x$estimates), "\n", sep = "")
   cat(" cell types:", nrow(x$estimates), "\n")
   cat(" probes:    ", length(x$common_probes), "\n", sep = "")
+  if (identical(x$method, "hmd")) {
+    cat(" output:    model profile contributions\n")
+    cat(" reporting: ", x$reporting_status, "\n", sep = "")
+    cat(" parents:   ", nrow(x$parent_estimates), "\n", sep = "")
+    cat(" unresolved model mass: ", mean(colSums(x$unresolved_mass), na.rm = TRUE), "\n", sep = "")
+  }
   invisible(x)
 }
 
 #' @export
 summary.MethDeconvResult <- function(object, ...) {
-  list(
+  out <- list(
     method = object$method,
     reference_id = object$reference_id,
     dimensions = dim(object$estimates),
@@ -262,4 +279,13 @@ summary.MethDeconvResult <- function(object, ...) {
     runtime_seconds = object$runtime_seconds,
     diagnostics = object$diagnostics
   )
+  if (identical(object$method, "hmd")) {
+    out$estimate_type <- object$estimate_type
+    out$parent_strategy <- object$parent_strategy
+    out$reporting_status <- object$reporting_status
+    out$parent_estimates <- object$parent_estimates
+    out$unresolved_mass <- object$unresolved_mass
+    out$numerical_diagnostics <- object$numerical_diagnostics
+  }
+  out
 }

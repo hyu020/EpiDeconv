@@ -9,7 +9,7 @@ deconvolve(
   reference = NULL,
   method = c("pgnnls", "ols", "ridge", "bvls", "lasso", "elastic_net", "epidish_rpc",
     "epidish_cp", "epidish_cbs", "houseman_cp", "methylcc", "refactor", "episcore",
-    "hitimed", "hibed", "methylresolver"),
+    "hitimed", "hibed", "methylresolver", "hmd"),
   sum_to_one = TRUE,
   min_probes = 50L,
   min_retention = 0.5,

@@ -71,3 +71,10 @@ write_qc_report(fit, reference, "EpiDeconvHub_QC.html",
 
 The report includes fraction estimates, probe retention, condition number, VIF,
 residual/OOR statistics, warnings and the recommendation ranking.
+
+
+## Hierarchical mass preservation
+
+For fixed-parent global QP deconvolution, reporting thresholds and separate
+model/physical outputs, see `vignette("hmd", package = "EpiDeconvHub")` and
+`help("deconvolve_hmd")`. The conditional-beta hierarchy remains available.

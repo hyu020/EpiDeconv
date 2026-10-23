@@ -20,7 +20,7 @@
 不要把输出散落在桌面。下面的代码只需要修改第一行：
 
 ```r
-project_dir <- "data/input.tsv"
+project_dir <- file.path(getwd(), "epideconv_project")
 
 dir.create(project_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(file.path(project_dir, "input"), showWarnings = FALSE)
@@ -33,7 +33,7 @@ getwd()
 list.files()
 ```
 
-Windows路径建议使用`data/input.tsv`或`data/input.tsv`，不要写成单反斜杠。正式分析开始后，固定输入文件、参考版本和输出目录，不要边看结果边替换样本。
+建议使用 `file.path("data", "input.tsv")` 建立可移植路径；相对路径从 `getwd()` 解析。
 
 ## 你需要理解的四个对象
 
@@ -81,16 +81,16 @@ EpiDeconvHub 接受：
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "main",
+  ref = "v0.3.0",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-如果使用本地 0.2.1 源码包：
+如果使用 0.3.0 源码包：
 
 ```r
-install.packages("EpiDeconvHub_0.2.1.tar.gz",
+install.packages("EpiDeconvHub_0.3.0.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -577,7 +577,7 @@ latent_fit <- estimate_refactor(beta, k = 5L)
 | 共同探针太少 | 核对平台、探针ID格式和参考来源，不要盲目降低阈值 |
 | pGNNLS返回矩阵但未收敛 | 查看`projected_gradient`和参考条件数；增加迭代次数前先排查共线性 |
 | OLS/ridge出现负比例 | 保留原始解作敏感性分析；主结果优先选非负约束方法 |
-| EpiDISH比例和不为1 | 确认安装的是0.2.1且`sum_to_one = TRUE`；审计`raw_estimates`和`backend_constraint` |
+| EpiDISH比例和不为1 | 确认安装的是0.2.1或后续版本且`sum_to_one = TRUE`；审计`raw_estimates`和`backend_constraint` |
 | `houseman_cp`与`epidish_cp`完全相同 | 这是预期别名，不应作为两个算法计数 |
 | OOR P值为NA | 检查`calibration_status`；提供兼容独立校准分布，否则只描述原始分数 |
 | CBS bootstrap耗时很长 | 使用进度/ETA并保持`reuse_cbs_nu = TRUE`；先用20次测时 |
@@ -1282,3 +1282,216 @@ writeLines(
   file.path(output_dir, "sessionInfo.txt")
 )
 ```
+
+
+# HMD：分层质量守恒反卷积完整教程（0.3.0）
+
+HMD 先确定父级质量，再对全部子类同时求解非负全局二次规划，使每个父级的
+子类总量严格等于其固定质量。默认 child_cone 使用子类 NNLS、总量归一及父级聚合；
+centroid 是父级中心约束拟合备选。探针权重只用于 Stage 2。默认 lambda=0，
+实际数值正则化下限为 1e-10；QP 退化时用求解同一问题的投影梯度回退。
+
+原始模型贡献、阈值门控后的报告贡献和物理校准定量值分别保存。
+参考内闭合分配不能自动解释为物理细胞计数比例。旧 hierarchical_deconvolution()
+仍使用条件 Beta 流程，与 HMD 是不同实现。
+
+## H1. 用包内小例子完整运行
+
+示例包含 120 个合成 CpG、6 个虚拟子类、3 个父级和 8 个已知混合物。
+它用于学习软件，不是真实生物学参考或物理校准材料。
+
+```r
+library(EpiDeconvHub)
+read_example <- function(name) {
+  as.matrix(read.delim(
+    system.file("extdata", name, package = "EpiDeconvHub"),
+    row.names = 1, check.names = FALSE
+  ))
+}
+X <- read_example("hmd_example_reference.tsv")
+beta <- read_example("hmd_example_beta.tsv")
+truth <- read_example("hmd_example_truth.tsv")
+mapping <- read.delim(system.file(
+  "extdata", "hmd_example_groups.tsv", package = "EpiDeconvHub"
+))
+groups <- setNames(mapping$parent, mapping$child)
+reference <- create_reference(X, "hmd_synthetic_v1", "synthetic")
+reference <- create_hierarchical_reference(reference, groups)
+input <- read_methylation(beta, platform = "unknown")
+fit <- deconvolve(input, reference, method = "hmd")
+fit
+fit$numerical_diagnostics
+```
+
+groups 必须是“子类名字→父级名字”的字符向量，不能只按列顺序填无名向量。
+父级和子类可以同名；结果长表通过 node_level 区分。
+
+```r
+fit$parent_estimates
+fit$reported_contributions
+fit$unresolved_mass
+head(fit$node_results)
+stopifnot(max(fit$numerical_diagnostics$mass_error) <= 1e-8)
+```
+
+estimates 是未经门控的模型贡献；parent_estimates 是固定父级质量。
+没有报告校准时，reported_contributions 为未报告贡献，全部质量进入父级 unresolved_mass，
+原始 estimates 仍完整返回。没有匹配的物理校准时 quantitative_estimates 为 NA。
+这些缺失或未报告值不能当成细胞真正不存在。
+
+## H2. 用训练/校准材料建立报告阈值
+
+```r
+calibration <- calibrate_hmd_reporting(
+  input, reference, truth, probability = .95, specimen = "synthetic"
+)
+fit_reported <- deconvolve_hmd(
+  input, reference, reporting_calibration = calibration, specimen = "synthetic"
+)
+calibration$thresholds
+fit_reported$reported_contributions
+fit_reported$unresolved_mass
+```
+
+上面为了演示接口复用了小例子；正式研究须将训练/校准材料与测试材料分开。
+truth 中的精确零定义该节点的零真值材料；用其模型分配的指定分位数建立阈值，
+quantile 使用 type=1；某子类没有可用零真值材料时阈值为 Inf。
+此阈值仅属于给定设计下的报告规则，不是物理 LoD/LoQ。
+
+校准匹配参考矩阵及版本、层级、平台、预处理、标本、分母、父级策略、lambda 与权重。
+可以在 reference$metadata$preprocessing 写入预处理标签。
+不同样本权重矩阵不能无说明迁移到不同队列；不匹配时明确报错。
+
+## H3. 使用真实十二亚型血液参考
+
+EpiDISH 提供 Salas 数据构建的十二亚型参考：EPIC 使用 cent12CT.m，
+450K 使用 cent12CT450k.m。直接从上游安装包读取，保留其来源及引用。
+HMD 本身只需要 nnls 和 quadprog；此资源流程才需要可选 EpiDISH。
+先把自己的 Beta 矩阵保存为相对路径 data/blood_beta.tsv，再运行以下代码。
+
+```r
+if (!requireNamespace("EpiDISH", quietly = TRUE)) {
+  if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+  BiocManager::install("EpiDISH")
+}
+resource <- new.env(parent = baseenv())
+data("cent12CT.m", package = "EpiDISH", envir = resource)
+X_blood <- resource$cent12CT.m
+groups_blood <- c(
+  CD4Tnv = "T", Baso = "Granulocyte", CD4Tmem = "T", Bmem = "B",
+  Bnv = "B", Treg = "T", CD8Tmem = "T", CD8Tnv = "T",
+  Eos = "Granulocyte", NK = "NK", Neu = "Granulocyte", Mono = "Monocyte_DC"
+)
+reference_blood <- create_hierarchical_reference(
+  create_reference(X_blood, "EpiDISH_cent12CT", "adult blood",
+                   platform = "EPICv1",
+                   metadata = list(source = "EpiDISH::cent12CT.m")),
+  groups_blood
+)
+beta_blood <- as.matrix(read.delim(
+  file.path("data", "blood_beta.tsv"), row.names = 1, check.names = FALSE
+))
+input_blood <- read_methylation(beta_blood, platform = "EPICv1")
+check_compatibility(input_blood, reference_blood)
+fit_blood <- deconvolve(input_blood, reference_blood, method = "hmd", specimen = "whole_blood")
+```
+
+450K 请改用 cent12CT450k.m 并将平台设为 450K。EPIC v2 ID 规范化解决探针命名，
+不能独自证明参考转移有效，须结合实际验证声明兼容性。
+PBMC、全血、buffy coat 的分母不能混用。十二个互斥身份参考不等于二十八个可独立定量的细胞状态。
+来源：[EpiDISH](https://bioconductor.org/packages/EpiDISH/)，
+[高分辨率血液参考研究](https://doi.org/10.1186/s13073-023-01211-5)。
+
+## H4. 全部 HMD 参数与合法选项
+
+| 参数 | 默认值/全部选项 | 说明 |
+|---|---|---|
+| `input` | `required` | CpG×样本 Beta 矩阵或 MethArrayInput。 |
+| `reference` | `required` | MethReference，推荐使用分层参考对象。 |
+| `groups` | `NULL` | 具名子类→父级映射；NULL 使用 reference$groups。 |
+| `parent_strategy` | `"child_cone"; "centroid"` | 子类 NNLS 归一后聚合，或父级中心约束拟合。 |
+| `parent_estimates` | `NULL` | 可选父级×样本矩阵，名称完整；保留小于或等于 1 的输入总量。 |
+| `weights` | `NULL` | 非负探针权重向量或探针×样本矩阵；仅用于 Stage 2。 |
+| `lambda` | `0` | 缩放后 Gram 矩阵的非负正则化系数，数值下限 1e-10。 |
+| `reporting_calibration` | `NULL; FALSE; calibration object` | NULL 继承参考校准；FALSE 禁用报告校准；也可显式传入校准对象。 |
+| `capability` | `NULL` | 物理校准能力表，按节点、参考、标本、平台、分母精确匹配。 |
+| `specimen` | `"unspecified"` | 单个标本标签；须与校准一致。 |
+| `denominator` | `"within_reference"` | 单个分母标签；明确参考内组成、DNA 贡献或细胞计数的含义。 |
+| `min_probes` | `50` | 每个样本至少具有的完整探针数，正整数。 |
+| `min_retention` | `0.5` | 保留参考探针的最低比例，范围 0 到 1。 |
+| `tol` | `1e-8` | 正的质量/非负可行性容差；KKT 判据使用 1e-6。 |
+| `max_iter` | `20000` | 投影梯度回退的最大迭代次数，正整数。 |
+| `solver` | `"auto"; "projected_gradient"` | QP 优先且必要时回退，或直接用投影梯度求解同一约束问题。 |
+| `ood_cutoff` | `Inf` | 外部校准的残差 RMSE 阈值；Inf 不执行 OOD 拒绝。 |
+| `progress` | `FALSE; TRUE` | TRUE 显示样本进度。 |
+
+create_hierarchical_reference(reference, groups, reporting_calibration=NULL, metadata=list())：
+reference、groups 必填；校准可选；metadata 为补充元数据列表。
+返回继承 MethReference 的 MethHierarchicalReference。
+
+calibrate_hmd_reporting(input, reference, truth, groups=NULL, probability=.95,
+specimen="unspecified", denominator="within_reference", ...)：前三项必填，truth 是
+具名子类×样本的已知非负贡献真值；probability 严格位于 0 和 1 之间。
+... 可传上表求解控制参数；不能传 reporting_calibration、capability、ood_cutoff。
+返回 thresholds、n_null、probability、n_calibration、context、fit_settings、scope。
+
+统一 deconvolve() 的 engine 对 HMD 只支持 auto/R；不支持 cpp。
+coefficient_policy 只支持 auto/raw；截断或 simplex 事后处理会破坏固定父级约束。
+需要总量小于 1 的建模结果时，明确传入具名 parent_estimates，不静默重新归一。
+
+## H5. 物理校准、状态与未解析质量
+
+capability 为数据框，必需字段是 node、reference_id、specimen、platform、denominator、
+status、physical_validated、lod、loq。physical_validated 为逻辑值，lod/loq 为数值。
+按照分析上下文精确匹配；父子同名时再加 node_level（fine/parent）。同一上下文、节点、
+层级出现重复行会被拒绝。
+
+子类物理定量要求 status=QUANTITATIVE_FINE、实际物理验证成立且
+0≤lod≤loq≤1。低于 LoQ 的物理报告值为 NA，原始模型分配保留；
+BELOW_LOD、BELOW_LOQ 是标志位。父级定量要求 QUANTITATIVE_PARENT 及匹配验证。
+这张表用于描述已经提供的证据，填写 TRUE 不会产生新的实验证据。
+
+本接口使用 QUANTITATIVE_FINE、QUANTITATIVE_PARENT、FINE_FINGERPRINT_SCORE、
+UNRESOLVED_PARENT_FALLBACK、FULL_ABSTAIN_OOD。完整词典中的
+FUNCTIONAL_STATE_SCORE 留给独立定义的状态测量；HMD 不从混合系数推出 RNA 功能状态。
+默认 ood_cutoff=Inf 不执行校准 OOD 拒绝；只有明确提供适用的外部校准阈值才按此规则拒绝报告。
+
+reported_contributions 与 unresolved_mass 属于训练阈值账本；
+quantitative_estimates 与 quantitative_unresolved_mass 属于物理定量账本，两者不能混用。
+父级未解析质量仍留在原父级，不重新分给通过阈值的子类。
+
+## H6. 与其他算法比较、bootstrap 和结果导出
+
+```r
+fits <- deconvolve_many(
+  input, reference, methods = c("hmd", "pgnnls"),
+  method_args = list(hmd = list(lambda = .001))
+)
+select_best_result(fits)
+boot <- bootstrap_deconvolution(
+  input, reference, method = "hmd", n_boot = 5, seed = 7, progress = FALSE
+)
+boot$interval_target
+```
+
+方法登记只把 HMD 计为一个独立后端。推荐需要显式层级，不预设 HMD 排第一。
+比较时统一参考、节点、分母和目标；选择器使用未门控 estimates，
+不能用少报告制造低误差。部分质量或含拒绝报告的结果须另做目标匹配比较。
+bootstrap 默认每次重估两个阶段；显式固定外部父级时是条件敏感性。
+重抽样内不利用测试真值重训阈值。区间针对未经门控的模型贡献，不能自动声称达到标称覆盖率。
+
+```r
+dir.create("results", showWarnings = FALSE)
+write.csv(fit$estimates, file.path("results", "hmd_model_contributions.csv"))
+write.csv(fit_reported$reported_contributions, file.path("results", "hmd_reported_contributions.csv"))
+write.csv(fit_reported$unresolved_mass, file.path("results", "hmd_unresolved_mass.csv"))
+write.csv(fit$quantitative_estimates, file.path("results", "hmd_physical_quantities.csv"))
+write.csv(fit$node_results, file.path("results", "hmd_nodes.csv"), row.names = FALSE)
+write_qc_report(fit, reference, file.path("results", "hmd_report.html"), input = input)
+```
+
+常见问题：映射错误先查名称；覆盖不足先查平台与实际探针交集；
+数值失败看 numerical_diagnostics 中对应样本；小父级不自动停算。
+子类共线时可继续解释父级与不确定性；没有物理定量值时仍可分析有根据的模型贡献趋势。
+全部未报告时先检查 reporting_status 与阈值，原始 estimates 不会被删除。
+数值可行、统计误分配、报告灵敏度和物理定量能力应分别判断，质量守恒不等于零假阳性。

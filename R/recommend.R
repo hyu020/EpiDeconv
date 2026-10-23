@@ -58,11 +58,17 @@
   integration = "native_idat_adapter", dependency = "FlowSorted.Blood.EPIC",
   implemented = TRUE, stringsAsFactors = FALSE
 ))
+.method_registry <- rbind(.method_registry, data.frame(
+  method = "hmd", family = "fixed-parent hierarchical", labelled = TRUE,
+  reference_required = TRUE, tumour_specific = FALSE,
+  integration = "native", dependency = "quadprog", implemented = TRUE,
+  stringsAsFactors = FALSE
+))
 .method_registry$runner <- NA_character_
 .method_registry$runner[.method_registry$method %in%
   c("pgnnls", "ridge", "ols", "epidish_rpc", "epidish_cp", "epidish_cbs",
     "houseman_cp", "methylcc", "hitimed", "hibed", "methylresolver",
-    "episcore", "refactor", "bvls", "lasso", "elastic_net")] <- "deconvolve"
+    "episcore", "refactor", "bvls", "lasso", "elastic_net", "hmd")] <- "deconvolve"
 .method_registry$runner[.method_registry$method == "houseman_idol"] <-
   "deconvolve_houseman_idat"
 .method_registry$alias_of <- NA_character_
@@ -260,6 +266,10 @@ recommend_deconvolution <- function(input, tissue = "unknown", tumour = FALSE,
     add("refactor", 3L, "Runnable latent-factor analysis when no labelled reference is defensible.",
         "Requires k; latent components are not labelled cell fractions.")
   }
+  if (inherits(reference, "MethHierarchicalReference")) {
+    add("hmd", 3L, "Fixed-parent mass preservation with an explicit disjoint hierarchy.",
+        "Model contributions and calibrated physical quantities have distinct output fields.")
+  }
   ans <- do.call(rbind, rows)
   if (!is.null(benchmark_model)) {
     if (!inherits(benchmark_model, "EpiDeconvRecommendationModel")) {
@@ -322,6 +332,10 @@ recommend_deconvolution <- function(input, tissue = "unknown", tumour = FALSE,
     ans$probe_retention <- comp$retention
     if (!comp$compatible) ans$final_score <- ans$final_score + 1000
   }
+  no_hierarchy <- ans$method == "hmd" & !inherits(reference, "MethHierarchicalReference")
+  ans$runnable[no_hierarchy] <- FALSE
+  ans$warning[no_hierarchy] <- "HMD requires an explicit child-to-parent mapping."
+  ans$final_score[no_hierarchy] <- ans$final_score[no_hierarchy] + 100
   ans <- ans[order(ans$final_score, ans$rule_rank), , drop = FALSE]
   ans$rank <- seq_len(nrow(ans))
   ans
@@ -407,8 +421,25 @@ select_best_result <- function(results, recommendations = NULL,
     }
   }
   ans$severe_oor <- ans$method %in% severe_oor_methods
+  incompatible_target <- vapply(results, function(x) {
+    inherits(x, "MethDeconvResult") &&
+      (!is.null(x$expected_mass) && any(abs(x$expected_mass - 1) > 1e-6, na.rm = TRUE) ||
+       length(x$abstained_samples) > 0L)
+  }, logical(1))
+  ans$target_comparable <- !incompatible_target[match(ans$method, names(results))]
+  hmd <- which(vapply(results, function(x) inherits(x, "MethDeconvResult") &&
+    identical(x$method, "hmd"), logical(1)))
+  if (length(hmd)) {
+    target <- results[[hmd[[1L]]]]
+    same_target <- vapply(results, function(x) {
+      inherits(x, "MethDeconvResult") && identical(x$reference_id, target$reference_id) &&
+        setequal(rownames(x$estimates), rownames(target$estimates)) &&
+        identical(x$denominator %||% "within_reference", target$denominator)
+    }, logical(1))
+    ans$target_comparable <- ans$target_comparable & same_target[match(ans$method, names(results))]
+  }
   ans$eligible <- ans$success & ans$converged &
-    ans$valid_composition &
+    ans$valid_composition & ans$target_comparable &
     is.finite(ans$residual_rmse) & is.finite(ans$probe_retention) &
     ans$probe_retention >= min_probe_retention & !ans$severe_oor &
     (is.na(ans$reference_compatible) | ans$reference_compatible)
@@ -444,6 +475,7 @@ select_best_result <- function(results, recommendations = NULL,
   ans$reason[ans$success & is.finite(ans$probe_retention) &
                ans$probe_retention < min_probe_retention] <- "insufficient_probe_retention"
   ans$reason[ans$severe_oor] <- "severe_out_of_reference"
+  ans$reason[!ans$target_comparable] <- "partial_mass_or_abstained_output_requires_matched_target_comparison"
   attr(ans, "abstained") <- !any(ans$selected)
   attr(ans, "abstention_reason") <- if (any(ans$selected)) "" else
     "No labelled result passed convergence, compatibility, retention and OOR gates."

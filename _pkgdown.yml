@@ -9,11 +9,14 @@ reference:
       - preprocess_idat
       - deconvolve_idat
       - create_reference
+      - create_hierarchical_reference
       - check_compatibility
   - title: Deconvolution and method support
     contents:
       - deconvolve
       - deconvolve_many
+      - deconvolve_hmd
+      - calibrate_hmd_reporting
       - list_methods
       - method_info
       - method_support_summary
