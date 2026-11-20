@@ -1,4 +1,4 @@
-# EpiDeconvHub 0.2.1 numerical and uncertainty remediation
+# EpiDeconvHub 0.2.1 numerical methods and uncertainty
 
 ## CBS bootstrap
 

@@ -11,7 +11,12 @@
 #'   unconstrained OLS/ridge coefficients and uses native constraints for other
 #'   methods. `simplex` projects estimates to non-negative values summing to one
 #'   while retaining the unmodified values in `raw_estimates`.
-#' @param ... Solver arguments.
+#' @param na_action Missing-probe policy: solve exact sample subspaces,
+#'   use the cohort-complete intersection, or fail explicitly. This argument
+#'   applies to the ten common-input solvers; specialised adapters retain their
+#'   upstream input contracts.
+#' @param ... Solver arguments, including PCA variance_explained (default 0.99)
+#'   and max_components for pca_pgnnls.
 #' @return MethDeconvResult.
 #' @examples
 #' reference_file <- system.file("extdata", "example_reference.tsv",
@@ -29,17 +34,19 @@
 #' result$fractions
 #' @export
 deconvolve <- function(input, reference = NULL,
-                       method = c("pgnnls", "ols", "ridge", "bvls", "lasso",
+                       method = c("pgnnls", "pca_pgnnls", "ols", "ridge", "bvls", "lasso",
                                   "elastic_net", "epidish_rpc",
                                   "epidish_cp", "epidish_cbs", "houseman_cp",
                                   "methylcc", "refactor", "episcore", "hitimed",
                                   "hibed", "methylresolver", "hmd"),
                        sum_to_one = TRUE, min_probes = 50L, min_retention = 0.5,
                        engine = c("auto", "R", "cpp"),
-                       coefficient_policy = c("auto", "raw", "truncate", "simplex"), ...) {
+                       coefficient_policy = c("auto", "raw", "truncate", "simplex"),
+                       na_action = c("sample_subspace", "cohort_complete", "fail"), ...) {
   method <- match.arg(method)
   engine <- match.arg(engine)
   coefficient_policy <- match.arg(coefficient_policy)
+  na_action <- match.arg(na_action)
   dots <- list(...)
   reserved <- intersect(names(dots), c("input", "object", "reference", "method"))
   if (length(reserved)) {
@@ -92,10 +99,11 @@ deconvolve <- function(input, reference = NULL,
       epidish_rpc = "RPC", epidish_cp = "CP", epidish_cbs = "CBS",
       houseman_cp = "CP"
     )
-    return(.deconvolve_epidish(
+    return(.deconvolve_epidish_na_aware(
       input, reference, epi_method = epi_method, method_id = method,
       min_probes = min_probes, min_retention = min_retention,
-      sum_to_one = sum_to_one, coefficient_policy = coefficient_policy, ...
+      sum_to_one = sum_to_one, coefficient_policy = coefficient_policy,
+      na_action = na_action, ...
     ))
   }
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
@@ -111,61 +119,90 @@ deconvolve <- function(input, reference = NULL,
   B <- B[keep, , drop = FALSE]
   if (nrow(A) < min_probes) stop("Too few complete reference probes after filtering.", call. = FALSE)
 
-  estimates <- matrix(NA_real_, nrow = ncol(A), ncol = ncol(B),
+  if (any(!is.finite(B)) && na_action == "fail") {
+    stop("Missing values detected under na_action = 'fail'.", call. = FALSE)
+  }
+  if (na_action == "cohort_complete") {
+    complete <- rowSums(is.finite(B)) == ncol(B)
+    A <- A[complete, , drop = FALSE]
+    B <- B[complete, , drop = FALSE]
+    if (nrow(A) < min_probes || nrow(A) / nrow(reference$matrix) < min_retention) {
+      stop("Cohort-wide complete-case filtering dropped too many reference probes.", call. = FALSE)
+    }
+  }
+  estimates <- matrix(NA_real_, ncol(A), ncol(B),
                       dimnames = list(colnames(A), colnames(B)))
   residual <- stats::setNames(rep(NA_real_, ncol(B)), colnames(B))
   convergence <- vector("list", ncol(B))
+  pca_metrics <- vector("list", ncol(B))
+  groups <- .group_samples_by_missingness(B)
   start <- proc.time()[[3L]]
-  cpp_available <- exists("cpp_pgnnls_batch", mode = "function")
-  use_cpp <- method == "pgnnls" && engine != "R" && cpp_available && all(is.finite(B))
-  if (engine == "cpp" && method != "pgnnls") {
-    stop("The C++ engine is implemented only for method = 'pgnnls'.", call. = FALSE)
+  use_cpp <- method == "pgnnls" && engine != "R" &&
+    exists("cpp_pgnnls_subspace_batch", mode = "function")
+  if (engine == "cpp" && !method %in% c("pgnnls", "pca_pgnnls")) {
+    stop("The C++ engine supports pgnnls and pca_pgnnls.", call. = FALSE)
   }
-  if (engine == "cpp" && !use_cpp) {
-    stop("The C++ engine is unavailable or the beta matrix contains missing values.", call. = FALSE)
+  if (engine == "cpp" && method == "pgnnls" && !use_cpp) {
+    stop("The C++ engine is unavailable.", call. = FALSE)
   }
   if (use_cpp) {
-    fit_cpp <- cpp_pgnnls_batch(
-      A, B, sum_to_one,
-      tol = dots$tol %||% 1e-8,
-      max_iter = dots$max_iter %||% 5000L
-    )
+    fit_cpp <- cpp_pgnnls_subspace_batch(
+      A, B, nrow(reference$matrix), min_probes, min_retention, sum_to_one,
+      tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L)
     estimates[,] <- fit_cpp$estimates
+    residual[] <- fit_cpp$residual_rmse
     for (j in seq_len(ncol(B))) {
-      residual[[j]] <- sqrt(mean((B[, j] - as.vector(A %*% estimates[, j]))^2))
-      convergence[[j]] <- list(
-        converged = isTRUE(fit_cpp$converged[[j]]),
+      convergence[[j]] <- list(converged = isTRUE(fit_cpp$converged[[j]]),
         iterations = fit_cpp$iterations[[j]], engine = "cpp",
-        projected_gradient = fit_cpp$projected_gradient[[j]]
-      )
+        projected_gradient = fit_cpp$projected_gradient[[j]],
+        reason = fit_cpp$status[[j]])
     }
   } else {
-  for (j in seq_len(ncol(B))) {
-    ok <- is.finite(B[, j])
-    if (sum(ok) < min_probes) {
-      convergence[[j]] <- list(converged = FALSE, reason = "too_many_missing_probes")
-      next
+    for (grp in groups) {
+      idx <- grp$probe_indices
+      cols <- grp$sample_indices
+      if (length(idx) < min_probes || length(idx) / nrow(reference$matrix) < min_retention) {
+        for (j in cols) convergence[[j]] <- list(converged = FALSE,
+          iterations = 0L, engine = "R", reason = "insufficient_sample_probe_retention")
+        next
+      }
+      Ag <- A[idx, , drop = FALSE]
+      Bg <- B[idx, cols, drop = FALSE]
+      if (method == "pca_pgnnls") {
+        fit <- .solve_pca_pgnnls_block(Ag, Bg,
+          variance_explained = dots$variance_explained %||% 0.99,
+          max_components = dots$max_components, sum_to_one = sum_to_one,
+          tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+          engine = engine)
+        estimates[, cols] <- fit$estimates
+        residual[cols] <- fit$full_rmse
+        for (q in seq_along(cols)) {
+          j <- cols[[q]]
+          convergence[[j]] <- list(converged = fit$converged[[q]],
+            iterations = fit$iterations[[q]], engine = fit$engine,
+            projected_gradient = fit$projected_gradient[[q]])
+          pca_metrics[[j]] <- c(rank_used = fit$rank_used,
+            subspace_rmse = fit$subspace_rmse[[q]], orthogonal_rmse = fit$orthogonal_rmse[[q]])
+        }
+      } else {
+        for (j in cols) {
+          bj <- B[idx, j]
+          x <- switch(method,
+            pgnnls = .solve_pgnnls(Ag, bj, sum_to_one = sum_to_one, ...),
+            ols = .solve_ols(Ag, bj, sum_to_one = sum_to_one),
+            ridge = .solve_ridge(Ag, bj, sum_to_one = sum_to_one, ...),
+            bvls = .solve_bvls(Ag, bj, sum_to_one = sum_to_one, ...),
+            lasso = .solve_glmnet(Ag, bj, alpha = 1, sum_to_one = sum_to_one, ...),
+            elastic_net = .solve_glmnet(Ag, bj, alpha = 0.5, sum_to_one = sum_to_one, ...))
+          estimates[, j] <- x
+          residual[[j]] <- sqrt(mean((bj - as.vector(Ag %*% x))^2))
+          convergence[[j]] <- list(converged = all(is.finite(x)) &&
+            (isTRUE(attr(x, "converged")) || !method %in% c("pgnnls", "bvls", "lasso", "elastic_net")),
+            iterations = attr(x, "iterations") %||% NA_integer_, engine = "R",
+            projected_gradient = attr(x, "projected_gradient") %||% NA_real_)
+        }
+      }
     }
-    Aj <- A[ok, , drop = FALSE]
-    bj <- B[ok, j]
-    x <- switch(method,
-      pgnnls = .solve_pgnnls(Aj, bj, sum_to_one = sum_to_one, ...),
-      ols = .solve_ols(Aj, bj, sum_to_one = sum_to_one),
-      ridge = .solve_ridge(Aj, bj, sum_to_one = sum_to_one, ...),
-      bvls = .solve_bvls(Aj, bj, sum_to_one = sum_to_one, ...),
-      lasso = .solve_glmnet(Aj, bj, alpha = 1, sum_to_one = sum_to_one, ...),
-      elastic_net = .solve_glmnet(Aj, bj, alpha = 0.5,
-                                  sum_to_one = sum_to_one, ...)
-    )
-    estimates[, j] <- x
-    residual[[j]] <- sqrt(mean((bj - as.vector(Aj %*% x))^2))
-    convergence[[j]] <- list(
-      converged = isTRUE(attr(x, "converged")) ||
-        !method %in% c("pgnnls", "bvls", "lasso", "elastic_net"),
-      iterations = attr(x, "iterations") %||% NA_integer_, engine = "R",
-      projected_gradient = attr(x, "projected_gradient") %||% NA_real_
-    )
-  }
   }
   raw_estimates <- estimates
   applied_policy <- coefficient_policy
@@ -196,6 +233,10 @@ deconvolve <- function(input, reference = NULL,
     platform = input$platform,
     common_probes = rownames(A),
     probe_retention = nrow(A) / nrow(reference$matrix),
+    sample_probe_retention = colSums(is.finite(B)) / nrow(reference$matrix),
+    na_action = na_action, unique_mask_groups = length(groups),
+    missingness_diagnostics = diagnose_missingness(input, reference),
+    pca_diagnostics = if (method == "pca_pgnnls") pca_metrics else NULL,
     residual_rmse = residual,
     convergence = convergence,
     runtime_seconds = runtime,

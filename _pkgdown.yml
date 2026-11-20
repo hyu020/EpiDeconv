@@ -22,10 +22,23 @@ reference:
       - method_support_summary
       - recommend_deconvolution
       - select_best_result
+  - title: Configuration selection and calibration
+    contents:
+      - load_frozen_recommender
+      - calibrate_recommender
+      - calibrate_configuration_recommender
+      - recommend_configuration
+      - select_best_configuration
+      - ensemble_admissible_configurations
+      - calibrate_intervals_conformal
+      - evaluate_ewas_missingness_stability
   - title: Diagnostics and reporting
     contents:
       - diagnose_deconvolution
       - diagnose_oor
+      - diagnose_missingness
+      - diagnose_oor_comparators
+      - impute_single_sample_reference_knn
       - bootstrap_deconvolution
       - write_qc_report
 

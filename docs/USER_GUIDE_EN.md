@@ -81,16 +81,16 @@ To install the 0.2 development branch:
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "v0.3.1",
+  ref = "v0.5.1",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-To install the 0.3.1 source tarball:
+To install the 0.5.1 source tarball:
 
 ```r
-install.packages("EpiDeconvHub_0.3.1.tar.gz",
+install.packages("EpiDeconvHub_0.5.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -728,7 +728,9 @@ method_info(method)
 model <- load_frozen_recommender()
 ```
 
-No arguments. It loads the recommender frozen from the version 0.2 development datasets; it is not external-validation truth.
+`type = "method"` (default) loads the original method-ranking model.
+`type = "configuration"` loads the platform-stratified reference/solver model.
+Both use development data only. See the 0.5.1 workflow below for configuration use.
 
 ### `calibrate_recommender()`
 
@@ -784,6 +786,7 @@ deconvolve(
   min_retention = 0.5,
   engine = c("auto", "R", "cpp"),
   coefficient_policy = c("auto", "raw", "truncate", "simplex"),
+  na_action = c("sample_subspace", "cohort_complete", "fail"),
   ...
 )
 ```
@@ -793,6 +796,8 @@ All `method` values are listed below:
 | Method value | Type | Important note |
 |---|---|---|
 | `"pgnnls"` | Native non-negative/simplex solver | Recommended fast constrained baseline |
+| `"pca_pgnnls"` | Reference-only PCA followed by constrained projection | Controls include `variance_explained` and `max_components` |
+| `"hmd"` | Hierarchical mass-preserving solver | Requires an explicit hierarchy; see the HMD tutorial |
 | `"ols"` | Unconstrained least squares | May be negative; sensitivity analysis only |
 | `"ridge"` | Ridge regression | May be negative; `lambda` is passed through `...` |
 | `"bvls"` | Bounded least squares | Requires package `bvls` |
@@ -817,7 +822,8 @@ Other main arguments:
 | `sum_to_one` | `TRUE`/`FALSE`; default `TRUE` | Require composition sums of one |
 | `min_probes` | Positive integer; default 50 | Common-probe threshold |
 | `min_retention` | 0 to 1; default 0.5 | Reference-retention threshold |
-| `engine` | `"auto"`, `"R"`, `"cpp"` | C++ is pGNNLS-only and needs complete beta values; auto prefers C++ |
+| `engine` | `"auto"`, `"R"`, `"cpp"` | Compiled pGNNLS supports observed subspaces; auto prefers C++ where available |
+| `na_action` | `"sample_subspace"`, `"cohort_complete"`, `"fail"` | Per-sample observed probes, cohort intersection, or rejection of missing observations |
 | `coefficient_policy` | `"auto"`, `"raw"`, `"truncate"`, `"simplex"` | Automatic/native, unchanged, set negatives to zero, or project to non-negative sum-one; raw values stay in `raw_estimates` |
 
 All known package-level `...` choices:
@@ -1555,3 +1561,125 @@ leaves the original estimates intact and transfers mass into unresolved_mass.
 Inspect raw allocations and reported sensitivity together rather than calling
 an unreported node a true zero. For non-identifiable children, emphasize parent
 estimates and the observed uncertainty instead of forcing a fine-cell claim.
+
+## Platform-aware workflows in 0.5.1
+
+### Missing probes and fixed-fit invariance
+
+The ten common-input solvers (`pgnnls`, `pca_pgnnls`, `ols`, `ridge`, `bvls`,
+`lasso`, `elastic_net`, `epidish_rpc`, `epidish_cp`, `epidish_cbs`) accept
+`na_action = "sample_subspace"` by default. Each sample is fitted on its finite
+signature probes, with `min_probes = 50` and `min_retention = 0.5` by default.
+Identical masks share calculations. Failed samples remain missing with reasons.
+`cohort_complete` uses a cohort-wide intersection and `fail` rejects missing data.
+Specialised IDAT, tissue and hierarchical adapters retain their own contracts.
+
+`pca_pgnnls` uses reference-only PCA (`variance_explained = 0.99` and optional
+`max_components`). `diagnose_missingness(input, reference, cii_warn_threshold = 4)`
+returns `sample_summary`, `cii_matrix` and warning flags. FIR describes geometric
+information retention; CII describes cell-specific inverse-information inflation.
+The standard-error interpretation assumes an interior full-rank homoscedastic
+linear model; inspect observed performance for constrained or robust estimators.
+
+### Executable configuration selection and ensembling
+
+```r
+library(EpiDeconvHub)
+read_example <- function(name) as.matrix(read.delim(
+  system.file("extdata", name, package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
+ref <- create_reference(read_example("example_reference.tsv"), "example", "synthetic")
+inp <- read_methylation(read_example("example_beta.tsv"), platform = "unknown")
+refs <- list(example = ref)
+rec <- recommend_configuration(inp, refs, methods = c("pgnnls", "pca_pgnnls"),
+                               tissue = "synthetic", min_probes = 10)
+sel <- select_best_configuration(inp, refs, rec, min_probes = 10)
+sel$ranking
+if (!sel$abstained) {
+  ens <- ensemble_admissible_configurations(sel, weighting = "diagnostic_weighted")
+  partial <- ensemble_admissible_configurations(sel,
+    user_target_cells = rownames(sel$selected_result$estimates)[1:2])
+  partial$estimates
+}
+model <- load_frozen_recommender("configuration")
+model$development_datasets
+```
+
+The bundled configuration model uses GSE167998, GSE182379, GSE77797, GSE127824
+and GSE180970 only. Its reproducible summary table is installed as
+`extdata/configuration_development_metrics.tsv`. Supply it as `benchmark_model`
+for matching blood references, using the reference IDs in its tables. External
+cohorts do not supply ranking labels. The default loader retains the original
+method-only model. References and optional algorithms are supplied separately.
+
+`recommend_configuration()` accepts `methods`, `tissue`, `tumour`,
+`high_resolution`, `benchmark_model`, `min_probes`, `min_retention`,
+`max_condition_number = 2000`, and `match_platform = TRUE`. Known platforms use
+matched error priors, with a labelled EPICv1 proxy for EPICv2 when needed; an
+unmatched known platform has no error prior. Unknown platforms or explicit
+`match_platform = FALSE` can use pooled priors.
+
+`select_best_configuration()` accepts the candidate table as its third argument.
+Without one, it builds candidates using `tissue`, `high_resolution`,
+`benchmark_model` and `match_platform`. Controls include `calibration_oor` (a list
+of independent compatible score vectors keyed by reference ID), `oor_alpha = .01`,
+`max_oor_reject_fraction = .25`, `cii_gate = 6`, `tie_band = .05`, and
+`min_probe_retention = .5`. Extra arguments go to `deconvolve()`.
+It returns `ranking`, `selected_config`, `selected_result`, `all_results` and
+`abstained`. Check `abstained` before using the selected fit. Configuration
+selection currently requires finite compositions throughout the evaluated cohort;
+review and separate failed arrays before applying it to quality-filtered samples.
+
+With `ensemble = TRUE`, selection also returns `ensemble_result` and passes
+`user_target_cells` through. The ensemble supports `weighting = "equal"` or
+`"diagnostic_weighted"` and `reference_scope = "top_compatible"` or
+`"all_eligible"`. Its default weights are proportional to retention times FIR,
+divided by residual RMSE times the square root of CII, with numerical floors.
+`ensemble_weights` and `constituent_configs` identify contributing fits.
+Explicit `target_cells` or `user_target_cells` preserve absolute subset mass;
+they must agree if both are supplied. Cell aliases are aligned while requested
+output labels are retained. Inspect lineage coverage before aggregating across
+reference resolutions. Weights and selection use cohort summaries, so they can
+change when samples are added; fixed-reference, fixed-solver subspace fits have
+the single-sample invariance property.
+
+### Imputation and residual comparators
+
+`impute_single_sample_reference_knn(input, reference, k = 5L)` returns a
+`MethArrayInput`. Missing aligned entries use positively correlated observed
+reference probes in the same sample, with a reference-mean fallback. Observed
+entries remain unchanged; a sample with no observations remains missing. This
+is an OSMI-style comparator rather than execution of the external OSMI package.
+
+`diagnose_oor_comparators(input, result, reference, calibration = NULL)` reports
+`observed_probes`, `oor_score`, `cetygo_rmse` and `one_minus_partial_r2` on the same
+finite loci. A numeric calibration vector supplies OOR calibration only; a named
+list can separately supply all three score distributions. Empirical upper-tail
+P values use `(1 + sum(calibration >= score)) / (n + 1)`. The scores implement
+reconstruction-error definitions and do not invoke CETYGO or deconvR packages.
+
+### Conformal intervals and EWAS stability
+
+`calibrate_intervals_conformal(boot_cal, truth_cal, conf = .95, cluster_id = NULL,
+boot_test = NULL)` uses independent labelled calibration units. `truth_cal` is a
+cell-by-sample matrix; participant IDs align to its columns. Keep all visits from
+a participant in the same calibration or evaluation split. The returned object
+contains `cell_factors`, `global_factor`, `n_calibration_units` and, if requested,
+`calibrated_test`. Fewer than 19 independent units at 95% coverage give infinite
+factors; closed-composition test bounds are then clipped to [0, 1]. Cell factors
+target marginal coverage. The global factor summarizes simultaneous scores but
+is not automatically applied to `calibrated_test`.
+
+`evaluate_ewas_missingness_stability(methylation, exposure, base_covariates,
+baseline_cell_covariates, alternative_cell_covariates, fdr_level = .05,
+familywise_level = .05)` compares fixed outcomes under alternative cellular
+adjustments. Outcomes are probe-by-sample; covariates are sample-by-column;
+alternatives form a named list. Align every sample explicitly and omit one cell
+column for a closed composition to avoid singularity. Only outcome probes finite
+in every sample enter the fixed testing universe. Output includes maximum
+covariate drift, FDR flip counts and percentages, discovery counts, Bonferroni
+Jaccard similarity and maximum P-value change; attributes hold P values and probe
+IDs. Flip percentages use all tested probes as denominator. A union-of-discoveries
+percentage must be calculated separately if needed. A zero-flip result compares
+the supplied covariates; it does not itself prove invariance of an upstream fit.

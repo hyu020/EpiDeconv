@@ -1,0 +1,66 @@
+---
+title: "Observed-probe subspaces and configuration selection"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Observed-probe subspaces and configuration selection}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r}
+library(EpiDeconvHub)
+set.seed(44)
+A <- matrix(runif(300), 100, 3,
+  dimnames = list(paste0("cg", 1:100), c("A", "B", "C")))
+ref <- create_reference(A, "example", "synthetic")
+B <- cbind(S1 = as.vector(A %*% c(.2,.3,.5)),
+           S2 = as.vector(A %*% c(.5,.4,.1)))
+rownames(B) <- rownames(A)
+B[1:8, 2] <- NA
+fit <- deconvolve(B, ref, na_action = "sample_subspace")
+diagnose_missingness(B, ref)$sample_summary
+rec <- recommend_configuration(B, list(example = ref),
+  methods = c("pgnnls", "pca_pgnnls"))
+selected <- select_best_configuration(B, list(example = ref), rec)
+selected$ranking
+
+if (!selected$abstained) {
+  ensemble <- ensemble_admissible_configurations(selected)
+  ensemble$estimates
+  subset <- ensemble_admissible_configurations(selected, user_target_cells = c("A", "B"))
+  subset$expected_mass
+}
+
+development_model <- load_frozen_recommender("configuration")
+development_model$development_datasets
+```
+
+Each sample is fitted on its own finite probes. Identical observed-probe masks
+share reference calculations. `cohort_complete` explicitly uses the common
+intersection; `fail` rejects missing aligned observations. A failed sample is
+retained as missing estimates with a reason. Specialised tissue/IDAT adapters
+retain their upstream object contracts.
+
+The configuration model contains platform-stratified development errors for
+the five blood study cohorts. It can be passed as `benchmark_model` when using
+matching reference IDs and biological contexts. EPICv2 may use an explicitly
+labelled EPICv1 proxy. References and optional solvers are supplied separately.
+
+An explicit target subset retains its absolute mass rather than being closed
+to one. Requested cell labels are preserved through alias matching. The
+configuration ranking and ensemble weights use cohort diagnostic summaries;
+their values may change with cohort membership. Single-sample invariance
+applies to a fixed reference and solver fit on observed probes.
+
+FIR and CII summarize regularized inverse information in a centered linear
+reference model. They are diagnostics, and are not universal variance guarantees
+for constrained boundary estimates, PCA truncation, robust or regularized fits.
+Their standard-error interpretation applies to a full-rank interior linear model
+with independent homoscedastic probe errors and negligible ridge stabilization.
+
+`calibrate_intervals_conformal()` needs separate labelled calibration samples.
+Keep all visits from a participant together. Cell factors use the ordered
+nonconformity score at `ceiling((n + 1) * conf)`; a rank exceeding the number of
+units returns infinite bounds. Calibration does not establish exchangeability
+across tissues, preprocessing pipelines or platforms. The global factor uses
+unit-level maxima across cells; cell factors target cell-wise marginal coverage.

@@ -1,7 +1,7 @@
 Package: EpiDeconvHub
 Type: Package
 Title: Unified Deconvolution for Illumina DNA Methylation Microarrays
-Version: 0.3.1
+Version: 0.5.1
 Authors@R: c(
     person("hyu020", role = c("aut", "cre"),
            email = "hyu020@users.noreply.github.com")
@@ -9,8 +9,7 @@ Authors@R: c(
 Description: Provides a unified, compatibility-aware framework for cell-type
     deconvolution of Illumina 450K, EPIC v1, and EPIC v2 DNA methylation
     microarrays. The package standardizes input and reference objects, offers
-    constrained solvers, fixed-parent hierarchical mass-preserving
-    deconvolution, diagnostics for reference mismatch, hierarchical
+    constrained solvers, compatibility adapters, diagnostics for reference mismatch, hierarchical
     tumour deconvolution, and reproducible benchmarking utilities. Optional
     adapters expose established third-party methods without redistributing
     restricted software or reference data.

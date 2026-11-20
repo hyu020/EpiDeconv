@@ -22,11 +22,13 @@
 #' @param input Optional input matrix for scale-free OOR diagnostics.
 #' @param recommendations Optional recommendation table.
 #' @param title Report title.
+#' @param oor_calibration Optional compatible reference-internal OOR scores.
 #' @return Normalized report path, invisibly.
 #' @export
 write_qc_report <- function(result, reference, file, input = NULL,
                             recommendations = NULL,
-                            title = "EpiDeconvHub quality-control report") {
+                            title = "EpiDeconvHub quality-control report",
+                            oor_calibration = NULL) {
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   diag <- diagnose_deconvolution(result, reference)
@@ -46,7 +48,16 @@ write_qc_report <- function(result, reference, file, input = NULL,
                          residual_rmse = unname(result$residual_rmse),
                          sum_to_one_error = unname(diag$sum_to_one_error),
                          cohort_relative_oor_z = unname(diag$oor_residual_z))
-  if (!is.null(input)) residual <- merge(residual, diagnose_oor(input, result, reference), by = "sample_id", all = TRUE)
+  if (!is.null(input)) {
+    residual <- merge(residual, diagnose_oor(input, result, reference,
+      calibration = oor_calibration), by = "sample_id", all = TRUE)
+  }
+  missingness <- result$missingness_diagnostics
+  if (is.null(missingness) && !is.null(input)) {
+    missingness <- diagnose_missingness(input, reference)
+  }
+  missingness_html <- if (is.null(missingness)) "<p>Not supplied.</p>" else
+    .html_table(missingness$sample_summary)
   recommendation_html <- if (is.null(recommendations)) "<p>Not supplied.</p>" else .html_table(recommendations)
   hmd_html <- if (!identical(result$method, "hmd")) character() else c(
     "<h2>HMD hierarchy and reporting</h2>",
@@ -72,6 +83,7 @@ write_qc_report <- function(result, reference, file, input = NULL,
       "<details open><summary>Estimated cell fractions</summary>", .html_table(fractions), "</details>",
     hmd_html,
     "<details><summary>Residual and OOR diagnostics</summary>", .html_table(residual), "</details>",
+    "<details><summary>Observed-subspace FIR and CII</summary>", missingness_html, "</details>",
     "<details><summary>Reference VIF</summary>", .html_table(data.frame(cell_type = names(diag$reference_vif), VIF = diag$reference_vif)), "</details>",
     "<details><summary>Recommendation ranking</summary>", recommendation_html, "</details>",
     "<p><small>Fractions should be interpreted only when tissue, platform and reference compatibility are defensible. Latent reference-free components are not labelled cell fractions.</small></p>",

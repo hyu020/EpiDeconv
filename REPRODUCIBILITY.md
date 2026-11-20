@@ -1,10 +1,9 @@
 # Reproducibility
 
-## Minimal package check
+## Core package checks
 
-The core package requires Rcpp, RcppArmadillo, nnls and quadprog. Optional algorithms are
-declared in `Suggests` and tests skip cleanly when an upstream package is not
-installed.
+The core package requires Rcpp, RcppArmadillo, nnls and quadprog. Install test
+and vignette dependencies before building:
 
 ```r
 install.packages(c("Rcpp", "RcppArmadillo", "nnls", "quadprog", "testthat", "knitr", "rmarkdown"))
@@ -12,42 +11,54 @@ install.packages(c("Rcpp", "RcppArmadillo", "nnls", "quadprog", "testthat", "kni
 
 ```sh
 R CMD build EpiDeconvHub
-R CMD check --no-manual EpiDeconvHub_0.3.1.tar.gz
+R CMD check --no-manual EpiDeconvHub_0.5.1.tar.gz
 ```
 
-## Frozen full adapter environment
+Optional algorithms are declared in `Suggests`. Their integration tests require
+the upstream packages and compatible reference resources. GitHub Actions defines
+checks on Windows, macOS and Ubuntu, including development R on Ubuntu. Consult
+the run for the exact commit to distinguish configured jobs from completed checks.
 
-`renv.lock` records the R 4.6.1/Bioconductor 3.23 environment used for the
-full local adapter tests. EpiSCORE, MethylResolver, HiBED, HiTIMED and presto
-are pinned to exact public GitHub commits because the tested versions are not
-all recoverable from the current mainstream repositories.
+## Development configuration priors
+
+`load_frozen_recommender("configuration")` reads the platform-stratified model.
+Rebuild its lookup tables from the installed summary data:
+
+```r
+library(EpiDeconvHub)
+path <- system.file("extdata", "configuration_development_metrics.tsv", package = "EpiDeconvHub")
+model <- calibrate_configuration_recommender(read.delim(path))
+```
+
+Only GSE167998, GSE182379, GSE77797, GSE127824 and GSE180970 contribute.
+No external validation truth contributes to rankings or ensemble weights.
+`inst/extdata/configuration_README.txt` describes the summary's scope.
+The original method-only model remains available through the default loader.
+
+## Optional adapter environment
+
+`renv.lock` records the R 4.6.1/Bioconductor 3.23 environment used for full adapter
+testing. EpiSCORE, MethylResolver, HiBED, HiTIMED and presto are pinned to public
+GitHub commits. Restoring this environment requires network access:
 
 ```r
 install.packages("renv")
 renv::restore(lockfile = "renv.lock")
 ```
 
-Restoration requires network access to CRAN, Bioconductor, R-universe and
-GitHub. Reference data are deliberately not stored in the package. Their
-version, provenance and license must be recorded separately for each analysis.
+Reference data are supplied separately under their providers' licences. Record
+the source version, sample inclusion, preprocessing, reference and mask versions,
+key parameters, seed and package version with each analysis.
 
-## Verification status
+## Numerical scope
 
-On the frozen Windows environment, package build, installation, compiled-code
-checks, examples, tests and vignette rebuild complete with `Status: OK`.
-GitHub Actions checks the hard-dependency core on Windows, macOS and Linux;
-optional-adapter integration is a separate, version-pinned validation track.
+The tests cover observed-subspace solver invariance, platform matching,
+development-only calibration, partial-taxonomy mass preservation, residual
+comparators, EWAS stability and the existing hierarchical interface. The bundled
+examples are synthetic and do not establish biological accuracy in a new cohort.
 
-
-## HMD numerical verification
-
-The 0.3.0 migration was checked against frozen numerical results on 800
-source-held-out DNA methylation profile mixtures and two twelve-tube physical
-mixture series. Raw child estimates matched the reference implementation
-exactly; reporting thresholds and gated contributions also matched. Maximum
-parent-accounting error was below 3e-16. This verifies implementation agreement,
-not universal biological accuracy or calibrated interval coverage.
-
-The bundled synthetic example is self-contained. Published twelve-subtype
-references are loaded from EpiDISH by the documented optional resource workflow.
-Raw study matrices and patient-level clinical inputs are not distributed.
+For fixed reference and solver settings, observed-subspace fitting is independent
+of unrelated samples. Configuration rankings and ensemble weights use cohort
+summaries and may change with sample membership. Probe bootstrap measures marker
+sensitivity; independent labelled calibration is required for empirical coverage
+claims. Keep repeated measurements from a participant in the same split.

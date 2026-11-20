@@ -27,7 +27,8 @@ Rcpp::List cpp_pgnnls_batch(const arma::mat& A, const arma::mat& B,
   const arma::uword k = A.n_cols;
   const arma::uword n = B.n_cols;
   arma::mat gram = A.t() * A;
-  arma::mat rhs = A.t() * B;
+  arma::mat rhs(A.n_cols, B.n_cols);
+  for (arma::uword j = 0; j < B.n_cols; ++j) rhs.col(j) = A.t() * B.col(j);
   arma::vec eigval;
   arma::eig_sym(eigval, gram);
   const double lipschitz = std::max(eigval.max(), 1e-12);
@@ -40,7 +41,8 @@ Rcpp::List cpp_pgnnls_batch(const arma::mat& A, const arma::mat& B,
   Rcpp::NumericVector projected_gradient(n, R_PosInf);
 
   for (int iter = 1; iter <= max_iter; ++iter) {
-    arma::mat grad = gram * Y - rhs;
+    arma::mat grad(Y.n_rows, Y.n_cols);
+    for (arma::uword j = 0; j < Y.n_cols; ++j) grad.col(j) = gram * Y.col(j) - rhs.col(j);
     arma::mat candidate = Y - grad / lipschitz;
     arma::mat Xnew(k, n);
     for (arma::uword j = 0; j < n; ++j) {

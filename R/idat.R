@@ -197,15 +197,26 @@ deconvolve_houseman_idat <- function(
     )
   }
   rg <- read_idat(path, cache_dir = cache_dir)
+  upstream_fun <- FlowSorted.Blood.EPIC::estimateCellCounts2
+  # Some upstream releases omit the replacement generic from their imports.
+  compatibility_env <- new.env(parent = environment(upstream_fun))
+  compatibility_env[["colData<-"]] <- getExportedValue("SummarizedExperiment", "colData<-")
+  environment(upstream_fun) <- compatibility_env
+  reference_arg <- referenceset
+  if (inherits(referenceset, c("RGChannelSet", "RGChannelSetExtended", "MethylSet"))) {
+    compatibility_env$epideconvhub_local_reference <- referenceset
+    reference_arg <- "epideconvhub_local_reference"
+  }
   start <- proc.time()[[3L]]
-  upstream <- FlowSorted.Blood.EPIC::estimateCellCounts2(
+  upstream <- upstream_fun(
     rgSet = rg, compositeCellType = composite_cell_type,
     processMethod = process_method, probeSelect = probe_select,
     cellTypes = cell_types, referencePlatform = reference_platform,
-    referenceset = referenceset, returnAll = FALSE, ...
+    referenceset = reference_arg, returnAll = FALSE, ...
   )
   runtime <- proc.time()[[3L]] - start
-  estimates <- t(as.matrix(upstream))
+  proportions <- if (is.list(upstream) && !is.null(upstream$prop)) upstream$prop else upstream
+  estimates <- t(as.matrix(proportions))
   if (!length(estimates) || is.null(rownames(estimates)) ||
       is.null(colnames(estimates))) {
     stop("The upstream Houseman workflow returned an invalid estimate matrix.",

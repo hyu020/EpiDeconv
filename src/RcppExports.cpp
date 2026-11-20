@@ -26,9 +26,42 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_pgnnls_subspace_batch
+Rcpp::List cpp_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const int total_ref_probes, const int min_probes, const double min_retention, const bool sum_to_one, const double tol, const int max_iter);
+RcppExport SEXP _EpiDeconvHub_cpp_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const int >::type total_ref_probes(total_ref_probesSEXP);
+    Rcpp::traits::input_parameter< const int >::type min_probes(min_probesSEXP);
+    Rcpp::traits::input_parameter< const double >::type min_retention(min_retentionSEXP);
+    Rcpp::traits::input_parameter< const bool >::type sum_to_one(sum_to_oneSEXP);
+    Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pgnnls_subspace_batch(A, B, total_ref_probes, min_probes, min_retention, sum_to_one, tol, max_iter));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_subspace_identifiability
+Rcpp::List cpp_subspace_identifiability(const arma::mat& A, const arma::mat& B, const double ridge);
+RcppExport SEXP _EpiDeconvHub_cpp_subspace_identifiability(SEXP ASEXP, SEXP BSEXP, SEXP ridgeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const double >::type ridge(ridgeSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_subspace_identifiability(A, B, ridge));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_EpiDeconvHub_cpp_pgnnls_batch", (DL_FUNC) &_EpiDeconvHub_cpp_pgnnls_batch, 5},
+    {"_EpiDeconvHub_cpp_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconvHub_cpp_pgnnls_subspace_batch, 8},
+    {"_EpiDeconvHub_cpp_subspace_identifiability", (DL_FUNC) &_EpiDeconvHub_cpp_subspace_identifiability, 3},
     {NULL, NULL, 0}
 };
 

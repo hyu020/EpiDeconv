@@ -81,16 +81,16 @@ EpiDeconvHub 接受：
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconvHub",
-  ref = "v0.3.1",
+  ref = "v0.5.1",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-如果使用 0.3.1 源码包：
+如果使用 0.5.1 源码包：
 
 ```r
-install.packages("EpiDeconvHub_0.3.1.tar.gz",
+install.packages("EpiDeconvHub_0.5.1.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -728,7 +728,8 @@ method_info(method)
 model <- load_frozen_recommender()
 ```
 
-无参数。加载0.2开发数据冻结的推荐模型；它不是外部验证真值。
+`type = "method"`（默认）加载原方法排名模型；`type = "configuration"` 加载
+平台分层的参考×求解器模型。两者只使用开发数据；联合配置调用见下文 0.5.1 示例。
 
 ### `calibrate_recommender()`
 
@@ -784,6 +785,7 @@ deconvolve(
   min_retention = 0.5,
   engine = c("auto", "R", "cpp"),
   coefficient_policy = c("auto", "raw", "truncate", "simplex"),
+  na_action = c("sample_subspace", "cohort_complete", "fail"),
   ...
 )
 ```
@@ -793,6 +795,8 @@ deconvolve(
 | 方法值 | 类型 | 重要说明 |
 |---|---|---|
 | `"pgnnls"` | 原生非负/单纯形求解器 | 推荐的快速约束基线 |
+| `"pca_pgnnls"` | 参考专属 PCA 后约束投影 | 可设 `variance_explained`、`max_components` |
+| `"hmd"` | 分层质量守恒求解器 | 需要明确层级，见 HMD 教程 |
 | `"ols"` | 无约束最小二乘 | 可产生负数，只作敏感性分析 |
 | `"ridge"` | 岭回归 | 可产生负数；`...`可设`lambda` |
 | `"bvls"` | 有界最小二乘 | 需要`bvls`包 |
@@ -817,7 +821,8 @@ deconvolve(
 | `sum_to_one` | `TRUE`/`FALSE`；默认`TRUE` | 是否要求组成和为1 |
 | `min_probes` | 正整数；默认50 | 共同探针下限 |
 | `min_retention` | 0到1；默认0.5 | 参考保留下限 |
-| `engine` | `"auto"`、`"R"`、`"cpp"` | `cpp`只用于无缺失的pGNNLS；`auto`优先C++ |
+| `engine` | `"auto"`、`"R"`、`"cpp"` | 编译版 pGNNLS 支持观测子空间；可用时 auto 优先 C++ |
+| `na_action` | `"sample_subspace"`、`"cohort_complete"`、`"fail"` | 逐样本观测探针、全队列交集或拒绝缺失 |
 | `coefficient_policy` | `"auto"`、`"raw"`、`"truncate"`、`"simplex"` | 自动/原始/负值截零/投影到非负且和为1；原始值保存在`raw_estimates` |
 
 `...`的全部包内已知选项：
@@ -1502,3 +1507,107 @@ write_qc_report(fit, reference, file.path("results", "hmd_report.html"), input =
 子类共线时可继续解释父级与不确定性；没有物理定量值时仍可分析有根据的模型贡献趋势。
 全部未报告时先检查 reporting_status 与阈值，原始 estimates 不会被删除。
 数值可行、统计误分配、报告灵敏度和物理定量能力应分别判断，质量守恒不等于零假阳性。
+
+## 0.5.1 平台匹配与完整调用示例
+
+### 缺失探针与固定配置的逐样本不变性
+
+十种共同输入求解器（`pgnnls`、`pca_pgnnls`、`ols`、`ridge`、`bvls`、
+`lasso`、`elastic_net`、`epidish_rpc`、`epidish_cp`、`epidish_cbs`）默认使用
+`na_action = "sample_subspace"`，在各样本自己的有限观测探针上拟合。默认最低
+要求为 `min_probes = 50`、`min_retention = 0.5`。相同缺失掩码共享计算；失败
+样本保留缺失估计与原因。`cohort_complete` 使用全队列交集，`fail` 拒绝缺失。
+专用 IDAT、组织与分层接口遵循各自的输入要求。
+
+`pca_pgnnls` 只从参考学习投影，默认 `variance_explained = 0.99`，可另设
+`max_components`。`diagnose_missingness(input, reference, cii_warn_threshold = 4)`
+返回 `sample_summary`、`cii_matrix` 和标记。FIR 表示几何信息保留，CII 表示
+逐细胞逆信息膨胀；标准误解释适用于满秩、内点、同方差线性模型，对约束或
+鲁棒估计需结合实测表现判断。
+
+### 可直接运行的联合选择与集成
+
+```r
+library(EpiDeconvHub)
+read_example <- function(name) as.matrix(read.delim(
+  system.file("extdata", name, package = "EpiDeconvHub"),
+  row.names = 1, check.names = FALSE
+))
+ref <- create_reference(read_example("example_reference.tsv"), "example", "synthetic")
+inp <- read_methylation(read_example("example_beta.tsv"), platform = "unknown")
+refs <- list(example = ref)
+rec <- recommend_configuration(inp, refs, methods = c("pgnnls", "pca_pgnnls"),
+                               tissue = "synthetic", min_probes = 10)
+sel <- select_best_configuration(inp, refs, rec, min_probes = 10)
+sel$ranking
+if (!sel$abstained) {
+  ens <- ensemble_admissible_configurations(sel, weighting = "diagnostic_weighted")
+  partial <- ensemble_admissible_configurations(sel,
+    user_target_cells = rownames(sel$selected_result$estimates)[1:2])
+  partial$estimates
+}
+model <- load_frozen_recommender("configuration")
+model$development_datasets
+```
+
+新加载选项提供论文中的平台分层配置模型，只使用 GSE167998、GSE182379、
+GSE77797、GSE127824、GSE180970 五个开发队列。可复算的汇总表位于安装包的
+`extdata/configuration_development_metrics.tsv`。对匹配的血液参考，将模型作为
+`benchmark_model` 传入推荐函数，并采用模型表中的参考 ID。外部验证标签不参与
+先验；无参数的加载函数仍返回原方法排名模型。参考矩阵和可选算法另行提供。
+
+`recommend_configuration()` 可设 `methods`、`tissue`、`tumour`、
+`high_resolution`、`benchmark_model`、`min_probes`、`min_retention`、
+`max_condition_number = 2000` 和 `match_platform = TRUE`。已知平台使用匹配先验，
+必要时为 EPICv2 明确标记 EPICv1 代理；无匹配先验时依据诊断排序。未知平台或
+显式设置 `match_platform = FALSE` 时可使用合并先验。
+
+`select_best_configuration()` 第三个参数接收候选表；不传时根据组织、分辨率、
+模型和平台匹配选项自动构建。控制项包括按参考 ID 命名的独立校准分数列表
+`calibration_oor`、`oor_alpha = .01`、`max_oor_reject_fraction = .25`、
+`cii_gate = 6`、`tie_band = .05` 和 `min_probe_retention = .5`；其他参数传给
+`deconvolve()`。输出 `ranking`、`selected_config`、`selected_result`、
+`all_results` 和 `abstained`。读取最佳拟合前先检查 `abstained`。当前联合选择
+要求被评估队列的组成估计均为有限值；有失败数组时先核查其原因，再对质量合格
+样本运行选择，原始逐样本拟合与失败记录可以保留。
+
+设置 `ensemble = TRUE` 可一并返回 `ensemble_result`，并透传 `user_target_cells`。
+集成支持 `weighting = "equal"` 或 `"diagnostic_weighted"`，以及
+`reference_scope = "top_compatible"` 或 `"all_eligible"`。默认权重正比于保留率
+乘 FIR，反比于残差 RMSE 乘 CII 平方根，并设置数值下限。`ensemble_weights`
+与 `constituent_configs` 标明实际贡献。显式提供 `target_cells` 或
+`user_target_cells` 时保留绝对子集质量；同时传入时二者必须一致。别名映射保留
+用户要求的输出标签，跨参考聚合前仍应核对谱系覆盖。选择与集成使用队列诊断
+汇总，增删样本可改变排名或权重；逐样本不变性适用于固定参考和求解器的拟合。
+
+### 单样本插补与残差比较
+
+`impute_single_sample_reference_knn(input, reference, k = 5L)` 返回
+`MethArrayInput`，仅用当前样本的观测值及参考探针相关性填补对齐缺失项；无
+正相关邻居时用参考均值，保留原观测值，无观测样本仍保留缺失。这是受 OSMI
+思路启发的比较实现，不调用外部 OSMI 软件包。
+
+`diagnose_oor_comparators(input, result, reference, calibration = NULL)` 在相同
+有限探针上输出 `observed_probes`、`oor_score`、`cetygo_rmse`、
+`one_minus_partial_r2`。数值校准向量只校准 OOR；命名列表可分别提供三种分数的
+独立校准分布。经验上尾 P 值为 `(1 + sum(calibration >= score)) / (n + 1)`。
+这些函数实现重构误差定义，不调用 CETYGO 或 deconvR 软件包。
+
+### 保形区间与 EWAS 稳定性
+
+`calibrate_intervals_conformal(boot_cal, truth_cal, conf = .95, cluster_id = NULL,
+boot_test = NULL)` 需要独立且有实验真值的校准单位。`truth_cal` 为细胞×样本矩阵，
+供者 ID 与列对应，同一供者全部访视应置于同一校准或评估划分。返回
+`cell_factors`、`global_factor`、`n_calibration_units`，以及可选的
+`calibrated_test`。95% 水平下少于 19 个独立单位会产生无穷因子；闭合组成的
+测试区间随后截到 [0, 1]。逐细胞因子针对边际覆盖；全局因子汇总联合分数，
+不会自动应用于 `calibrated_test`。
+
+`evaluate_ewas_missingness_stability(methylation, exposure, base_covariates,
+baseline_cell_covariates, alternative_cell_covariates, fdr_level = .05,
+familywise_level = .05)` 比较固定结局下不同细胞校正的发现。结局为探针×样本，
+协变量为样本×列，备选协变量为命名列表。必须显式对齐样本；闭合组成少放一列
+以避免秩亏。仅所有样本均有限的结局探针进入共同检验范围。结果包括协变量最大
+漂移、FDR 翻转计数与比例、发现数、Bonferroni Jaccard 和 P 值最大变化；属性中
+保存 P 值及探针 ID。翻转比例以全部检验探针为分母，若需发现并集比例应另算。
+零翻转描述所提供协变量之间的比较，本身不验证上游拟合的不变性。

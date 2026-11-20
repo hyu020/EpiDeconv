@@ -10,7 +10,8 @@ write_qc_report(
   file,
   input = NULL,
   recommendations = NULL,
-  title = "EpiDeconvHub quality-control report"
+  title = "EpiDeconvHub quality-control report",
+  oor_calibration = NULL
 )
 }
 \arguments{
@@ -25,6 +26,8 @@ write_qc_report(
 \item{recommendations}{Optional recommendation table.}
 
 \item{title}{Report title.}
+
+\item{oor_calibration}{Optional compatible reference-internal OOR scores.}
 }
 \value{
 Normalized report path, invisibly.

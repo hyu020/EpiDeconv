@@ -1,3 +1,36 @@
+# EpiDeconvHub 0.5.1
+
+* Provide the platform-stratified development configuration model through
+  `load_frozen_recommender("configuration")`, with its reproducible summary table.
+* Resolve unnamed reference lists consistently in recommendation and selection;
+  reject ambiguous duplicate reference keys.
+* Preserve requested cell aliases in full and partial ensembles, with validation
+  of duplicate or ambiguous target labels.
+* Update installation, citation, bilingual guides and executable examples for
+  observed-subspace fitting, configuration selection and calibration.
+* Clarify the distinction between fixed-fit invariance and cohort-based
+  configuration selection or ensemble weighting.
+
+# EpiDeconvHub 0.5.0
+
+* Match configuration priors to array generation using development cohorts only.
+* Add outcome-blind admissible ensembles preserving absolute subset mass.
+* Add sample-independent reference-KNN imputation and observed-subspace residual comparators.
+* Add EWAS discovery stability evaluation with explicit analysis universes.
+
+# EpiDeconvHub 0.4.0
+
+- Exact observed-probe bitmask dispatch for ten common-input solvers, with compiled missing-data pGNNLS.
+- Native reference-only PCA projection and 18 independent supported backends.
+- Per-sample information retention and cell-specific inverse-information diagnostics.
+- Joint reference/solver recommendation with calibrated OOR abstention.
+- Rank-correct split-conformal calibration, including participant-cluster maxima and small-calibration infinite bounds.
+- Preserved existing specialised interfaces and regression contracts.
+- Made MethylResolver reference/model lookup explicit and subset its actual signature before upstream conversion.
+- Reused each sample's own CBS tuning value in bootstrap rather than applying the first sample's value to a cohort.
+- Passed beta values with the correct MethylResolver beta-prime flag and separated absolute from relative fractions.
+- Adapted locally cached Houseman reference objects to the upstream named-object interface without assigning global objects.
+
 # EpiDeconvHub 0.3.1
 
 - Apply validated LoD/LoQ limits to parent quantitative output as well as fine

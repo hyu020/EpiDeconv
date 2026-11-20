@@ -5,3 +5,38 @@ cpp_pgnnls_batch <- function(A, B, sum_to_one = TRUE, tol = 1e-8, max_iter = 500
     .Call(`_EpiDeconvHub_cpp_pgnnls_batch`, A, B, sum_to_one, tol, max_iter)
 }
 
+#' Bitmask-grouped NA-aware subspace pGNNLS batch solver
+#'
+#' Partitions samples by exact finite-probe bitmask and solves each unique
+#' observed-probe subspace in compiled C++17 batch operations without
+#' imputation or cohort-wide probe deletion. Guarantees machine-precision
+#' sample invariance regardless of cohort composition.
+#'
+#' @param A Complete reference matrix (probes x cell_types).
+#' @param B Sample beta matrix (probes x samples), permitting NA/NaN entries.
+#' @param total_ref_probes Total probe count in the unaligned reference (for retention).
+#' @param min_probes Minimum observed probes required per sample.
+#' @param min_retention Minimum fraction of total_ref_probes required per sample.
+#' @param sum_to_one Project iterates onto the unit probability simplex.
+#' @param tol Stationarity residual tolerance.
+#' @param max_iter Maximum FISTA iterations.
+#' @return List containing estimates, residual_rmse, iterations, converged,
+#'   projected_gradient, observed_probes, sample_retention, group_count, and status.
+cpp_pgnnls_subspace_batch <- function(A, B, total_ref_probes, min_probes = 50L, min_retention = 0.5, sum_to_one = TRUE, tol = 1e-8, max_iter = 5000L) {
+    .Call(`_EpiDeconvHub_cpp_pgnnls_subspace_batch`, A, B, total_ref_probes, min_probes, min_retention, sum_to_one, tol, max_iter)
+}
+
+#' Compute per-sample Fisher Information Retention (FIR) and Cell-Specific Identifiability Inflation (CII)
+#'
+#' Quantifies exact subspace information loss caused by sample-specific missing
+#' CpGs without using outcome truth.
+#'
+#' @param A Complete aligned reference matrix (probes x cell_types).
+#' @param B Aligned beta matrix (probes x samples), permitting NA/NaN entries.
+#' @param ridge Small diagonal stabilization for Gram inversion (default 1e-10).
+#' @return List with sample metrics (`fir`, `tir`, `subspace_condition_number`,
+#'   `max_cii`) and cell-by-sample matrix `cii_matrix`.
+cpp_subspace_identifiability <- function(A, B, ridge = 1e-10) {
+    .Call(`_EpiDeconvHub_cpp_subspace_identifiability`, A, B, ridge)
+}
+

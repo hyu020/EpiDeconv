@@ -153,10 +153,15 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
   probes <- point$common_probes
   bootstrap_dots <- dots
   reused_nu <- NA_real_
-  if (identical(method, "epidish_cbs") && reuse_cbs_nu &&
-      !is.null(point$backend_result$nu) && is.finite(point$backend_result$nu[[1L]])) {
-    reused_nu <- as.numeric(point$backend_result$nu[[1L]])
-    bootstrap_dots$nu.v <- reused_nu
+  reused_nu_by_sample <- NULL
+  if (identical(method, "epidish_cbs") && reuse_cbs_nu) {
+    chosen <- point$backend_nu_by_sample %||% point$backend_result$nu
+    if (length(chosen) == ncol(point$estimates) && all(is.finite(chosen))) {
+      names(chosen) <- colnames(point$estimates)
+      reused_nu_by_sample <- chosen
+      reused_nu <- as.numeric(chosen[[1L]])
+      bootstrap_dots$cbs_nu_by_sample <- chosen
+    }
   }
   if (is.null(progress_every)) progress_every <- max(1L, ceiling(n_boot / 100L))
   progress_every <- as.integer(progress_every)
@@ -277,6 +282,7 @@ bootstrap_deconvolution <- function(input, reference, method = "pgnnls",
                  sample_failures = sample_failures,
                  calibration_factor = calibration_factor,
                  reused_cbs_nu = reused_nu,
+                 reused_cbs_nu_by_sample = reused_nu_by_sample,
                  interval_target = if (identical(method, "hmd")) "ungated_profile_contribution" else "estimate",
                  runtime_seconds = proc.time()[[3L]] - bootstrap_start,
                  failures = failures), class = "MethDeconvBootstrap")

@@ -7,14 +7,15 @@
 deconvolve(
   input,
   reference = NULL,
-  method = c("pgnnls", "ols", "ridge", "bvls", "lasso", "elastic_net", "epidish_rpc",
-    "epidish_cp", "epidish_cbs", "houseman_cp", "methylcc", "refactor", "episcore",
-    "hitimed", "hibed", "methylresolver", "hmd"),
+  method = c("pgnnls", "pca_pgnnls", "ols", "ridge", "bvls", "lasso", "elastic_net",
+    "epidish_rpc", "epidish_cp", "epidish_cbs", "houseman_cp", "methylcc", "refactor",
+    "episcore", "hitimed", "hibed", "methylresolver", "hmd"),
   sum_to_one = TRUE,
   min_probes = 50L,
   min_retention = 0.5,
   engine = c("auto", "R", "cpp"),
   coefficient_policy = c("auto", "raw", "truncate", "simplex"),
+  na_action = c("sample_subspace", "cohort_complete", "fail"),
   ...
 )
 }
@@ -39,7 +40,13 @@ unconstrained OLS/ridge coefficients and uses native constraints for other
 methods. `simplex` projects estimates to non-negative values summing to one
 while retaining the unmodified values in `raw_estimates`.}
 
-\item{...}{Solver arguments.}
+\item{na_action}{Missing-probe policy: solve exact sample subspaces,
+use the cohort-complete intersection, or fail explicitly. This argument
+applies to the ten common-input solvers; specialised adapters retain their
+upstream input contracts.}
+
+\item{...}{Solver arguments, including PCA variance_explained (default 0.99)
+and max_components for pca_pgnnls.}
 }
 \value{
 MethDeconvResult.

@@ -4,18 +4,25 @@
 \alias{load_frozen_recommender}
 \title{Load the frozen development recommender}
 \usage{
-load_frozen_recommender()
+load_frozen_recommender(type = c("method", "configuration"))
+}
+\arguments{
+\item{type}{`"method"` for the original method-ranking model (default), or
+`"configuration"` for the platform-stratified reference/solver model.}
 }
 \value{
 An EpiDeconvRecommendationModel object.
 }
 \description{
-Loads the model calibrated on the five development cohorts used for the
-version 0.2 benchmark. The model ranks methods from development errors; it
-is not an external-validation result and may fall back to its global ranking
-when the requested context was absent from development data.
+Loads either the original method-ranking model or the platform-stratified
+reference/solver model. Both use development data only. Configuration priors
+cover the five study development cohorts, with EPICv1 priors used as an
+explicit proxy for EPICv2. A known platform without a matched prior uses
+diagnostic ranking rather than borrowing an unmatched platform's errors.
 }
 \examples{
 model <- load_frozen_recommender()
 model$source_rows
+config_model <- load_frozen_recommender("configuration")
+config_model$development_datasets
 }

@@ -144,10 +144,25 @@ deconvolve_methylresolver <- function(input, reference = NULL,
   dir.create(work)
   on.exit(unlink(work, recursive = TRUE, force = TRUE), add = TRUE)
   output_name <- "result"
-  args <- list(methylMix = beta, betaPrime = TRUE, outputPath = paste0(work, "/"),
+  args <- list(methylMix = beta, betaPrime = FALSE, outputPath = paste0(work, "/"),
                outputName = output_name, doPar = FALSE, numCores = 1,
                alpha = alpha, absolute = absolute)
   if (!is.null(reference)) args$methylSig <- as.matrix(reference)
+  # Explicit data lookup avoids dependence on objects attached to the user's
+  # search path by library(MethylResolver).
+  upstream_data <- new.env(parent = emptyenv())
+  if (is.null(reference)) {
+    utils::data("MethylSig", package = "MethylResolver", envir = upstream_data)
+    args$methylSig <- upstream_data$MethylSig
+  }
+  if (isTRUE(absolute) && is.null(list(...)$purityModel)) {
+    utils::data("RFmodel", package = "MethylResolver", envir = upstream_data)
+    args$purityModel <- upstream_data$RFmodel
+  }
+  # Upstream uses only these rows, but its generic factor conversion otherwise
+  # copies every CpG before subsetting, which is costly for large cohorts.
+  signature_probes <- intersect(rownames(args$methylSig), rownames(beta))
+  args$methylMix <- beta[signature_probes, , drop = FALSE]
   args <- c(args, list(...))
   start <- proc.time()[[3L]]
   backend_return <- do.call(MethylResolver::MethylResolver, args)
@@ -159,6 +174,7 @@ deconvolve_methylresolver <- function(input, reference = NULL,
   metric_columns <- c("RMSE1", "R1", "RMSE2", "R2")
   fraction_columns <- setdiff(names(backend), metric_columns)
   if (!absolute) fraction_columns <- fraction_columns[!grepl("^abs_|^Purity$", fraction_columns)]
+  if (absolute) fraction_columns <- fraction_columns[grepl("^abs_|^Purity$", fraction_columns)]
   estimates <- t(as.matrix(backend[, fraction_columns, drop = FALSE]))
   .standard_external_result(estimates, "methylresolver", "MethylResolver", runtime,
                             reference_id = if (is.null(reference)) "MethylResolver_internal" else "user_reference",

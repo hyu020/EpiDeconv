@@ -64,11 +64,16 @@
   integration = "native", dependency = "quadprog", implemented = TRUE,
   stringsAsFactors = FALSE
 ))
+.method_registry <- rbind(.method_registry, data.frame(
+  method = "pca_pgnnls", family = "PCA-constrained", labelled = TRUE,
+  reference_required = TRUE, tumour_specific = FALSE, integration = "native",
+  dependency = NA_character_, implemented = TRUE, stringsAsFactors = FALSE
+))
 .method_registry$runner <- NA_character_
 .method_registry$runner[.method_registry$method %in%
   c("pgnnls", "ridge", "ols", "epidish_rpc", "epidish_cp", "epidish_cbs",
     "houseman_cp", "methylcc", "hitimed", "hibed", "methylresolver",
-    "episcore", "refactor", "bvls", "lasso", "elastic_net", "hmd")] <- "deconvolve"
+    "episcore", "refactor", "bvls", "lasso", "elastic_net", "hmd", "pca_pgnnls")] <- "deconvolve"
 .method_registry$runner[.method_registry$method == "houseman_idol"] <-
   "deconvolve_houseman_idat"
 .method_registry$alias_of <- NA_character_
@@ -190,19 +195,27 @@ calibrate_recommender <- function(metrics, error_metric = "rmse",
 
 #' Load the frozen development recommender
 #'
-#' Loads the model calibrated on the five development cohorts used for the
-#' version 0.2 benchmark. The model ranks methods from development errors; it
-#' is not an external-validation result and may fall back to its global ranking
-#' when the requested context was absent from development data.
+#' Loads either the original method-ranking model or the platform-stratified
+#' reference/solver model. Both use development data only. Configuration priors
+#' cover the five study development cohorts, with EPICv1 priors used as an
+#' explicit proxy for EPICv2. A known platform without a matched prior uses
+#' diagnostic ranking rather than borrowing an unmatched platform's errors.
 #'
+#' @param type `"method"` for the original method-ranking model (default), or
+#'   `"configuration"` for the platform-stratified reference/solver model.
 #' @return An EpiDeconvRecommendationModel object.
 #' @examples
 #' model <- load_frozen_recommender()
 #' model$source_rows
+#' config_model <- load_frozen_recommender("configuration")
+#' config_model$development_datasets
 #' @export
-load_frozen_recommender <- function() {
+load_frozen_recommender <- function(type = c("method", "configuration")) {
+  type <- match.arg(type)
+  resource <- if (type == "method") "recommender_model_v0.2_frozen.rds" else
+    "configuration_model_v0.5.rds"
   path <- system.file(
-    "extdata", "recommender_model_v0.2_frozen.rds", package = "EpiDeconvHub"
+    "extdata", resource, package = "EpiDeconvHub"
   )
   if (!nzchar(path) || !file.exists(path)) {
     stop("The frozen recommender resource is missing from this installation.",
