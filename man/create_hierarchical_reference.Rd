@@ -24,7 +24,5 @@ values are parent names. Its order need not match reference columns.}
 \value{
 A MethHierarchicalReference inheriting from MethReference.
 }
-\description{
-Adds an explicit disjoint child-to-parent mapping without changing the
-underlying methylation reference. Each child belongs to exactly one parent.
-}
+\description{Compatibility adapter for the separately installed EpiDeconvHMD extension.}
+\details{The implementation and its documentation are distributed in the extension.}

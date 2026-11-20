@@ -76,6 +76,4 @@ residual/OOR statistics, warnings and the recommendation ranking.
 
 ## Hierarchical mass preservation
 
-For fixed-parent global QP deconvolution, reporting thresholds and separate
-model/physical outputs, see `vignette("hmd", package = "EpiDeconvHub")` and
-`help("deconvolve_hmd")`. The conditional-beta hierarchy remains available.
+The optional legacy HMD interface requires the separate EpiDeconvHMD extension.

@@ -2,7 +2,7 @@
 % Please edit documentation in R/platform_aware_selector_and_comparators.R
 \name{impute_single_sample_reference_knn}
 \alias{impute_single_sample_reference_knn}
-\title{Cohort-independent single-sample local reference-correlation imputation (OSMI-style baseline)}
+\title{Cohort-independent single-sample local reference-correlation imputation (reference-correlation baseline)}
 \usage{
 impute_single_sample_reference_knn(input, reference, k = 5L)
 }

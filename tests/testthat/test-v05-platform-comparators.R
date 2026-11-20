@@ -103,7 +103,10 @@ test_that("all residual scores use the same observed sample subspace", {
     expect_equal(comp$observed_probes[j], sum(ok))
     expect_equal(comp$cetygo_rmse[j], sqrt(sse / sum(ok)), tolerance = 1e-14)
     expect_equal(comp$oor_score[j], sqrt(sse / sum((z - rowMeans(x$A)[ok])^2)), tolerance = 1e-14)
-    expect_equal(comp$one_minus_partial_r2[j], sse / sum((z - mean(z))^2), tolerance = 1e-14)
+    vec <- rowMeans(x$A)[ok]
+    predicted <- pred[ok, j]
+    expected <- deviance(lm(predicted ~ vec + z)) / deviance(lm(predicted ~ vec))
+    expect_equal(comp$one_minus_partial_r2[j], expected, tolerance = 1e-12)
   }
   calibrated <- diagnose_oor_comparators(B, fit, x$ref, calibration = comp)
   for (j in 1:12)

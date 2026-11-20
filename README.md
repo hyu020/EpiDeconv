@@ -5,7 +5,7 @@ DNA methylation arrays. It combines observed-probe subspace fitting, compatible
 reference and solver selection, missingness diagnostics, empirical reference
 mismatch assessment and calibrated interval workflows in an R/C++17 package.
 
-Version **0.5.1** includes the methods described in the accompanying article.
+Version **0.5.2** includes the methods described in the accompanying article.
 There are 18 supported independent backends, including optional adapters; the
 number available in an installation depends on its dependencies and resources.
 Use `method_support_summary()` to distinguish independent backends, aliases,
@@ -15,13 +15,13 @@ literature entries and methods runnable in your environment.
 
 ```r
 install.packages("remotes")
-remotes::install_github("hyu020/EpiDeconvHub", ref = "v0.5.1")
+remotes::install_github("hyu020/EpiDeconvHub", ref = "v0.5.2")
 ```
 
 Or install the source archive from the matching GitHub release:
 
 ```r
-install.packages("EpiDeconvHub_0.5.1.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconvHub_0.5.2.tar.gz", repos = NULL, type = "source")
 ```
 
 R >= 4.3 and a C++17 toolchain are required. On Windows, install the Rtools
@@ -114,12 +114,12 @@ require compatible in-reference calibration to produce empirical P values.
 
 Specialised interfaces include offline Houseman/IDOL, EpiDISH, methylCC,
 EpiSCORE, HiTIMED, HiBED, MethylResolver, ReFACTor and hierarchical
-mass-preserving deconvolution. See the guides for their input requirements.
+deconvolution through the separate optional EpiDeconvHMD extension. See the guides for their input requirements.
 
 ## Documentation and reproducibility
 
-- [English user guide](docs/USER_GUIDE_EN.md)
-- [中文用户指南](docs/USER_GUIDE_ZH.md)
+- [English user guide](https://github.com/hyu020/EpiDeconvHub/blob/v0.5.2/docs/USER_GUIDE_EN.md)
+- [中文用户指南](https://github.com/hyu020/EpiDeconvHub/blob/v0.5.2/docs/USER_GUIDE_ZH.md)
 - [Reproducibility and package checks](REPRODUCIBILITY.md)
 - [Release history](NEWS.md)
 
@@ -132,3 +132,5 @@ citation("EpiDeconvHub")
 Study matrices and patient-level clinical data are not bundled. For each analysis,
 record the source and reference versions, preprocessing, included samples, key
 parameters, seed and package version. EpiDeconvHub is licensed under GPL-3.
+
+For confidential peer-review access and matching software archives, see [reviewer access](https://github.com/hyu020/EpiDeconvHub/blob/v0.5.2/REVIEWER_ACCESS.md).

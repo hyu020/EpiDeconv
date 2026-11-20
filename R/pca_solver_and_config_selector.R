@@ -209,21 +209,25 @@ select_best_configuration <- function(
       next
     }
 
-    conv_ok <- length(fit$convergence) > 0L &&
-      mean(vapply(fit$convergence, function(z) isTRUE(z$converged), logical(1L))) >= 0.95
+    usable <- colSums(is.finite(fit$estimates)) == nrow(fit$estimates)
+    fit$selection_sample_eligible <- stats::setNames(usable, colnames(fit$estimates))
+    all_results[[cid]] <- fit
+    conv_records <- fit$convergence[usable]
+    conv_ok <- length(conv_records) > 0L &&
+      mean(vapply(conv_records, function(z) isTRUE(z$converged), logical(1L))) >= 0.95
     neg_frac <- fit$diagnostics$negative_fraction %||% 0
     sum_err <- fit$diagnostics$sum_to_one_error %||% 0
-    valid_comp <- all(is.finite(fit$estimates)) && !any(neg_frac > 0, na.rm = TRUE) &&
+    valid_comp <- any(usable) && all(is.finite(fit$estimates[, usable, drop = FALSE])) && !any(neg_frac > 0, na.rm = TRUE) &&
       (!isTRUE(fit$sum_to_one) || !any(sum_err > 1e-6, na.rm = TRUE))
 
     cal_vec <- calibration_oor[[row$reference_id[[1L]]]]
     oor_df <- tryCatch(diagnose_oor(input, fit, ref, calibration = cal_vec), error = function(e) NULL)
     med_oor <- if (!is.null(oor_df)) stats::median(oor_df$oor_score, na.rm = TRUE) else NA_real_
     oor_rej_frac <- if (!is.null(oor_df) && !is.null(cal_vec)) {
-      mean(oor_df$empirical_upper_p < oor_alpha, na.rm = TRUE)
+      mean(oor_df$empirical_upper_p[usable] < oor_alpha, na.rm = TRUE)
     } else 0
     oor_pass <- is.null(cal_vec) || (!is.null(oor_df) &&
-      all(is.finite(oor_df$empirical_upper_p)) && is.finite(oor_rej_frac) &&
+      all(is.finite(oor_df$empirical_upper_p[usable])) && is.finite(oor_rej_frac) &&
       oor_rej_frac <= max_oor_reject_fraction)
     cii_val <- row$median_max_cii[[1L]]
     cii_pass <- is.na(cii_val) || cii_val <= cii_gate

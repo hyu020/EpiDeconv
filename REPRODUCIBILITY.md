@@ -11,7 +11,7 @@ install.packages(c("Rcpp", "RcppArmadillo", "nnls", "quadprog", "testthat", "kni
 
 ```sh
 R CMD build EpiDeconvHub
-R CMD check --no-manual EpiDeconvHub_0.5.1.tar.gz
+R CMD check --no-manual EpiDeconvHub_0.5.2.tar.gz
 ```
 
 Optional algorithms are declared in `Suggests`. Their integration tests require
@@ -54,7 +54,7 @@ key parameters, seed and package version with each analysis.
 
 The tests cover observed-subspace solver invariance, platform matching,
 development-only calibration, partial-taxonomy mass preservation, residual
-comparators, EWAS stability and the existing hierarchical interface. The bundled
+comparators, EWAS stability and compatibility with the separate legacy extension. The bundled
 examples are synthetic and do not establish biological accuracy in a new cohort.
 
 For fixed reference and solver settings, observed-subspace fitting is independent
@@ -62,3 +62,18 @@ of unrelated samples. Configuration rankings and ensemble weights use cohort
 summaries and may change with sample membership. Probe bootstrap measures marker
 sensitivity; independent labelled calibration is required for empirical coverage
 claims. Keep repeated measurements from a participant in the same split.
+
+
+## Article reproduction
+
+The package release contains software examples and development summaries, not
+the article's complete analytical collection. The study Source Data, benchmark
+scripts and figure sources must be deposited as a separate versioned companion
+archive and linked here before submission. Study-level reproduction is pending
+until that archive is accessible. Package CI checks hard dependencies; optional
+adapters and protected reference resources require separate integration checks.
+
+The original method-only prior is retained for compatibility. Its historical
+45-row training input is not included in this release; use the reproducible
+configuration prior for the article workflows. No external evaluation outcomes
+may be used to choose revised ranking rules or ensemble parameters.

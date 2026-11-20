@@ -1,3 +1,16 @@
+# EpiDeconvHub 0.5.2
+
+* Restrict top-compatible ensembles to the declared reference scope and require
+  complete child coverage when aggregating cell taxonomies.
+* Keep constituent diagnostics separate from ensemble estimates; reject undefined
+  single-reference diagnostics for ensemble objects explicitly.
+* Compute the partial-R-squared comparator conditional on the reference-mean
+  profile. Earlier versions reported ordinary unexplained variance under this name;
+  comparisons using that field must be recalculated.
+* Describe reference-correlation KNN as a distinct comparator rather than OSMI.
+* Align named EWAS covariates and exposure by unique sample identifiers.
+* Update software authorship, versioned installation and documentation links.
+
 # EpiDeconvHub 0.5.1
 
 * Provide the platform-stratified development configuration model through
@@ -31,28 +44,9 @@
 - Passed beta values with the correct MethylResolver beta-prime flag and separated absolute from relative fractions.
 - Adapted locally cached Houseman reference objects to the upstream named-object interface without assigning global objects.
 
-# EpiDeconvHub 0.3.1
+# EpiDeconvHub 0.3.x
 
-- Apply validated LoD/LoQ limits to parent quantitative output as well as fine
-  nodes. Retain raw parent contributions and flag withheld values below LoQ.
-- Exclude non-converged and non-finite sample draws from bootstrap intervals.
-  Report sample-level successful counts and failure reasons while preserving
-  valid samples from partially successful replicates.
-- Remove the duplicated HMD introduction from the README.
-
-# EpiDeconvHub 0.3.0
-
-- Add hierarchical mass-preserving deconvolution through `method = "hmd"`
-  and `deconvolve_hmd()`, with normalized-child or centroid parent estimates,
-  supplied parent masses, weighted fixed-parent QP and constrained fallback.
-- Add hierarchical references and training-null report-threshold calibration.
-- Stabilize mass-simplex projections for very small positive parent masses.
-- Keep raw contributions, gated reports, physical quantitative values and
-  unresolved-parent mass separate, with per-node states and numerical diagnostics.
-- Support HMD in multi-method analysis, bootstrap, recommendations and HTML reports.
-- Provide synthetic examples, a complete installed HMD tutorial and expanded
-  bilingual guides, including published twelve-subtype blood reference workflows.
-- Preserve existing method interfaces and numerical fixes from 0.2.1.
+* Introduced the historical extension, now distributed separately as EpiDeconvHMD.
 
 # EpiDeconvHub 0.2.1
 

@@ -1,4 +1,4 @@
-# EpiDeconvHub 0.2.1 numerical methods and uncertainty
+# Numerical methods and uncertainty
 
 ## CBS bootstrap
 
@@ -81,3 +81,27 @@ The empirical upper-tail P value uses the finite-sample correction
 `(1 + number of calibration scores >= observed score) / (n + 1)`. Calibration
 scores should come from independent known in-reference samples; reusing the
 analysis cohort would produce an optimistic and circular P value.
+
+
+## Residual comparators
+
+`cetygo_rmse` is reconstruction RMSE on each sample's observed signature probes.
+`one_minus_partial_r2` compares the residual sums of squares of the full model
+`predicted ~ reference_mean + observed` and the reduced model
+`predicted ~ reference_mean`, both with intercepts. Undefined reduced variance
+returns NA. This follows the regression definition used by deconvR:
+https://github.com/BIMSBbioinfo/deconvR/blob/master/R/findPartialRsquared.R
+Versions through 0.5.1 used ordinary unexplained variance under this field name;
+published comparisons using it require recalculation.
+
+Reference-correlation KNN uses cell-reference correlation, without genomic
+coordinates. It is a distinct baseline and does not implement OSMI.
+
+## Ensemble outputs
+
+Top-compatible ensembles use near-tie configurations when at least two exist;
+otherwise they use the leading reference only. Parent-cell aggregation requires
+all defined children. Constituents must share finite target estimates for a
+sample to receive an ensemble estimate. Other samples remain NA. Constituents'
+diagnostics are retained separately. A single-reference residual or OOR score
+is undefined for a general cross-reference or partial-taxonomy ensemble.

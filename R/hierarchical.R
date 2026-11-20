@@ -1,7 +1,6 @@
 #' Two-stage hierarchical tumour deconvolution
 #'
-#' This conditional-beta workflow is distinct from [deconvolve_hmd()], which
-#' solves a global quadratic program conditional on fixed parent masses.
+#' Reconstructs a conditional compartment profile before subtype fitting.
 #' @param input Methylation input.
 #' @param broad_reference Reference whose columns include tumour and a target non-tumour compartment.
 #' @param fine_reference Reference for conditional subtypes within the target compartment.

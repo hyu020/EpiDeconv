@@ -38,8 +38,5 @@ min_retention, weights, parent_strategy, lambda or solver.}
 HMDReportingCalibration with named thresholds, null sample counts,
   reference and analysis context. It contains no fitted patient data.
 }
-\description{
-Estimates each child's threshold from its null allocations in explicitly
-supplied calibration mixtures. These are reporting thresholds under that
-calibration design, not physical assay detection or quantification limits.
-}
+\description{Compatibility adapter for the separately installed EpiDeconvHMD extension.}
+\details{The implementation and its documentation are distributed in the extension.}

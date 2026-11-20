@@ -15,7 +15,7 @@ An EpiDeconvRecommendationModel object.
 }
 \description{
 Loads either the original method-ranking model or the platform-stratified
-reference/solver model. Both use development data only. Configuration priors
+reference/solver model. The historical method model is retained for compatibility. Configuration priors
 cover the five study development cohorts, with EPICv1 priors used as an
 explicit proxy for EPICv2. A known platform without a matched prior uses
 diagnostic ranking rather than borrowing an unmatched platform's errors.

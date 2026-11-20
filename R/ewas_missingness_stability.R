@@ -20,6 +20,24 @@ evaluate_ewas_missingness_stability <- function(
   Y <- as.matrix(methylation)
   base <- as.matrix(base_covariates)
   cells <- as.matrix(baseline_cell_covariates)
+  ids <- colnames(Y)
+  align_rows <- function(z, label) {
+    z <- as.matrix(z)
+    if (!is.null(ids) && !is.null(rownames(z))) {
+      if (anyDuplicated(ids) || anyDuplicated(rownames(z)) || !setequal(ids, rownames(z)))
+        stop(label, " sample identifiers must match the outcomes uniquely.", call. = FALSE)
+      z <- z[ids, , drop = FALSE]
+    }
+    z
+  }
+  base <- align_rows(base, "Background covariates")
+  cells <- align_rows(cells, "Cell covariates")
+  alternative_cell_covariates <- lapply(alternative_cell_covariates, align_rows, label = "Alternative covariates")
+  if (!is.null(ids) && !is.null(names(exposure))) {
+    if (anyDuplicated(names(exposure)) || !setequal(ids, names(exposure)))
+      stop("Exposure sample identifiers must match outcomes uniquely.", call. = FALSE)
+    exposure <- exposure[ids]
+  }
   n <- ncol(Y)
   if (!is.numeric(Y) || length(exposure) != n || nrow(base) != n || nrow(cells) != n)
     stop("Outcome samples, exposure and covariates must align.", call. = FALSE)

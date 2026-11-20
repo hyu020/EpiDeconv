@@ -59,9 +59,9 @@
   implemented = TRUE, stringsAsFactors = FALSE
 ))
 .method_registry <- rbind(.method_registry, data.frame(
-  method = "hmd", family = "fixed-parent hierarchical", labelled = TRUE,
+  method = "hmd", family = "legacy extension", labelled = TRUE,
   reference_required = TRUE, tumour_specific = FALSE,
-  integration = "native", dependency = "quadprog", implemented = TRUE,
+  integration = "optional_extension", dependency = "EpiDeconvHMD", implemented = TRUE,
   stringsAsFactors = FALSE
 ))
 .method_registry <- rbind(.method_registry, data.frame(
@@ -196,7 +196,7 @@ calibrate_recommender <- function(metrics, error_metric = "rmse",
 #' Load the frozen development recommender
 #'
 #' Loads either the original method-ranking model or the platform-stratified
-#' reference/solver model. Both use development data only. Configuration priors
+#' reference/solver model. The historical method model is retained for compatibility. Configuration priors
 #' cover the five study development cohorts, with EPICv1 priors used as an
 #' explicit proxy for EPICv2. A known platform without a matched prior uses
 #' diagnostic ranking rather than borrowing an unmatched platform's errors.

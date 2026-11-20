@@ -4,6 +4,8 @@
 #' @return Diagnostic list.
 #' @export
 diagnose_deconvolution <- function(result, reference) {
+  if (!is.null(result$constituent_configs))
+    stop("Ensemble diagnostics require constituent reconstructions; use constituent_diagnostics.", call. = FALSE)
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   probes <- intersect(result$common_probes, rownames(reference$matrix))
@@ -63,6 +65,8 @@ diagnose_deconvolution <- function(result, reference) {
 #' @return Per-sample reconstruction and OOR diagnostics.
 #' @export
 diagnose_oor <- function(input, result, reference, calibration = NULL) {
+  if (!is.null(result$constituent_configs))
+    stop("Ensemble diagnostics require constituent reconstructions; use constituent_diagnostics.", call. = FALSE)
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)

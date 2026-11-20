@@ -25,6 +25,8 @@ A `data.frame` containing per-sample `oor_score`, `cetygo_rmse`,
 Computes EpiDeconvHub's relative baseline-normalized `oor_score` (and empirical
 upper-tail P value when calibration scores are supplied) alongside `cetygo_rmse`
 (Seiler Vellame et al., Epigenetics 2023 reconstruction RMSE) and
-`one_minus_partial_r2` (sample-variance unexplained fraction akin to deconvR
+`one_minus_partial_r2` (partial correlation unexplained fraction conditional on the reference mean, as in deconvR
 partial R^2) on identical per-sample observed probe subspaces.
 }
+
+\details{The partial-R-squared comparator is conditional on the reference mean: it compares predicted ~ reference_mean + observed with predicted ~ reference_mean, with intercepts. Versions through 0.5.1 used ordinary unexplained variance under this field name.}

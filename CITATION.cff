@@ -3,8 +3,10 @@ message: "If you use EpiDeconvHub, please cite this software release and the rel
 title: "EpiDeconvHub: compatibility-aware deconvolution for Illumina DNA methylation microarrays"
 type: software
 authors:
-  - family-names: "hyu020"
-version: "0.5.1"
+  - family-names: "Yu"
+    given-names: "Huichuan"
+    email: "yuhch5@mail.sysu.edu.cn"
+version: "0.5.2"
 license: GPL-3.0-only
 repository-code: "https://github.com/hyu020/EpiDeconvHub"
 date-released: "2026-11-20"

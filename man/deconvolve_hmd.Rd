@@ -78,8 +78,5 @@ A MethDeconvResult with raw estimates, parent estimates, reported
   node_results and numerical_diagnostics. Raw estimates are model profile
   contributions, not automatically physically validated cell-count fractions.
 }
-\description{
-Stage 1 fixes parent masses. Stage 2 solves one global non-negative
-quadratic program subject to those masses. Weights apply to Stage 2 only.
-Raw allocations, reporting gates and physical quantitative values are distinct.
-}
+\description{Compatibility adapter for the separately installed EpiDeconvHMD extension.}
+\details{The implementation and its documentation are distributed in the extension.}

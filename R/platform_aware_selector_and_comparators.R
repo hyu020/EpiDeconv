@@ -335,15 +335,14 @@ ensemble_admissible_configurations <- function(
   if (!nrow(rk)) {
     stop("No eligible configurations found in selection_obj.", call. = FALSE)
   }
-  if (identical(reference_scope, "top_compatible") && "near_tie" %in% names(rk) &&
-      any(rk$near_tie %in% TRUE)) {
-    near_rows <- rk[rk$near_tie %in% TRUE, , drop = FALSE]
+  if (identical(reference_scope, "top_compatible")) {
+    near_rows <- if ("near_tie" %in% names(rk)) rk[rk$near_tie %in% TRUE, , drop = FALSE] else rk[FALSE, , drop = FALSE]
     if (nrow(near_rows) >= 2L) {
       rk <- near_rows
     } else {
       top_ref <- rk$reference_id[[1L]]
       ref_rows <- rk[rk$reference_id == top_ref, , drop = FALSE]
-      if (nrow(ref_rows) >= 2L) rk <- ref_rows
+      rk <- ref_rows
     }
   }
 
@@ -399,13 +398,18 @@ ensemble_admissible_configurations <- function(
         out[i, ] <- est_mat[ct, ]
       } else if (ct %in% names(groups)) {
         z <- intersect(groups[[ct]], rownames(est_mat))
-        if (length(z)) out[i, ] <- colSums(est_mat[z, , drop = FALSE])
+        required <- setdiff(groups[[ct]], c(ct, paste0("a", ct)))
+        plain <- required[!startsWith(required, "a")]
+        prefixed <- paste0("a", plain)
+        complete <- if (all(plain %in% rownames(est_mat))) plain else if (all(prefixed %in% rownames(est_mat))) prefixed else character()
+        if (length(complete)) out[i, ] <- colSums(est_mat[complete, , drop = FALSE])
       }
     }
     out
   }
 
   mapped_list <- list()
+  sample_ok_list <- list()
   kept_idx <- integer()
   for (idx in seq_len(nrow(rk))) {
     cid <- rk$config_id[[idx]]
@@ -413,7 +417,9 @@ ensemble_admissible_configurations <- function(
     if (!inherits(fit, "MethDeconvResult")) next
     est_sub <- fit$estimates[, sample_ids, drop = FALSE]
     mapped <- map_to_target(est_sub, target_cells)
-    if (all(is.finite(mapped))) {
+    finite_samples <- colSums(is.finite(mapped)) == nrow(mapped)
+    if (any(finite_samples)) {
+      sample_ok_list[[cid]] <- finite_samples
       mapped_list[[cid]] <- mapped
       kept_idx <- c(kept_idx, idx)
     }
@@ -435,23 +441,38 @@ ensemble_admissible_configurations <- function(
   if (!all(is.finite(raw_w)) || sum(raw_w) <= 0) raw_w <- rep(1, nrow(rk))
   w <- stats::setNames(raw_w / sum(raw_w), rk$config_id)
 
+  common_samples <- Reduce(`&`, sample_ok_list)
+  if (!any(common_samples)) stop("No common admissible samples for ensembling.", call. = FALSE)
   ens_est <- matrix(0, nrow = length(target_cells), ncol = length(sample_ids),
                     dimnames = list(target_cells, sample_ids))
   for (cid in names(w)) {
     ens_est <- ens_est + w[[cid]] * mapped_list[[cid]]
   }
+  ens_est[, !common_samples] <- NA_real_
   # Enforce simplex projection only when ensembling full reference compositions
   # (not when extracting a strict subset such as PBMC 5-lineage or fine T-cell targets).
   if (isTRUE(base_fit$sum_to_one) && is.null(user_target_cells)) {
-    for (j in seq_len(ncol(ens_est))) {
+    for (j in which(common_samples)) {
       ens_est[, j] <- project_simplex(ens_est[, j])
     }
   }
 
   out <- base_fit
+  out$constituent_diagnostics <- lapply(names(w), function(cid) {
+    f <- selection_obj$all_results[[cid]]
+    list(config_id = cid, residual_rmse = f$residual_rmse, diagnostics = f$diagnostics,
+         convergence = f$convergence, reference_id = f$reference_id)
+  })
+  out$residual_rmse <- stats::setNames(rep(NA_real_, length(sample_ids)), sample_ids)
+  out$diagnostics <- NULL
+  out$convergence <- NULL
+  out$common_probes <- character()
+  out$reference_id <- NA_character_
+  out$diagnostic_status <- "ensemble_requires_constituent_reconstruction"
   out$estimates <- ens_est
   out$raw_estimates <- ens_est
   out$sum_to_one <- isTRUE(base_fit$sum_to_one) && is.null(user_target_cells)
+  out$sample_eligible <- stats::setNames(common_samples, sample_ids)
   out$expected_mass <- colSums(ens_est)
   out$target_cells <- target_cells
   out$method <- paste0("admissible_ensemble_", weighting)
@@ -468,8 +489,7 @@ ensemble_admissible_configurations <- function(
 #' Computes EpiDeconvHub's relative baseline-normalized `oor_score` (and empirical
 #' upper-tail P value when calibration scores are supplied) alongside `cetygo_rmse`
 #' (Seiler Vellame et al., Epigenetics 2023 reconstruction RMSE) and
-#' `one_minus_partial_r2` (sample-variance unexplained fraction akin to deconvR
-#' partial R^2) on identical per-sample observed probe subspaces.
+#' `one_minus_partial_r2` (sample-variance unexplained fraction conditional on the reference-mean profile) on identical per-sample observed probe subspaces.
 #'
 #' @param input `MethArrayInput` or beta matrix.
 #' @param result A `MethDeconvResult`.
@@ -481,6 +501,8 @@ ensemble_admissible_configurations <- function(
 #'   `one_minus_partial_r2`, `observed_probes`, and empirical upper-tail P values.
 #' @export
 diagnose_oor_comparators <- function(input, result, reference, calibration = NULL) {
+  if (!is.null(result$constituent_configs))
+    stop("Ensemble diagnostics require constituent reconstructions; use constituent_diagnostics.", call. = FALSE)
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
@@ -515,7 +537,15 @@ diagnose_oor_comparators <- function(input, result, reference, calibration = NUL
 
     cetygo_rmse[[j]] <- sqrt(sse / obs_n[[j]])
     oor_score[[j]] <- sqrt(sse / max(base_e, .Machine$double.eps))
-    one_minus_pr2[[j]] <- sse / max(tot_e, .Machine$double.eps)
+    if (length(xj) >= 4L) {
+      pr <- pred[ok, j]
+      null_mean <- ref_mean[ok]
+      reduced <- stats::lm.fit(cbind(1, null_mean), pr)$residuals
+      full <- stats::lm.fit(cbind(1, null_mean, xj), pr)$residuals
+      reduced_sse <- sum(reduced^2)
+      if (reduced_sse > .Machine$double.eps)
+        one_minus_pr2[[j]] <- min(1, max(0, sum(full^2) / reduced_sse))
+    }
   }
 
   calc_emp_p <- function(vals, cal_vec) {
@@ -544,7 +574,7 @@ diagnose_oor_comparators <- function(input, result, reference, calibration = NUL
   )
 }
 
-#' Cohort-independent single-sample local reference-correlation imputation (OSMI-style baseline)
+#' Cohort-independent single-sample local reference-correlation imputation (reference-correlation baseline)
 #'
 #' Imputes missing aligned probe entries for each sample independently using only the
 #' supplied `MethReference` structure and that sample's observed finite measurements
