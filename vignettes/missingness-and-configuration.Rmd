@@ -1,0 +1,87 @@
+---
+title: "Observed-probe subspaces, configuration selection, and frozen policies"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Observed-probe subspaces, configuration selection, and frozen policies}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+## Observed-probe subspaces and sample-local ensembling
+
+```{r}
+library(EpiDeconvHub)
+set.seed(44)
+A <- matrix(runif(300), 100, 3,
+  dimnames = list(paste0("cg", 1:100), c("Bcell", "CD4T", "Mono")))
+ref <- create_reference(A, "example", "adult blood")
+B <- cbind(S1 = as.vector(A %*% c(0.2, 0.3, 0.5)),
+           S2 = as.vector(A %*% c(0.5, 0.4, 0.1)))
+rownames(B) <- rownames(A)
+B[1:8, 2] <- NA_real_
+
+fit <- deconvolve(B, ref, na_action = "sample_subspace")
+diagnose_missingness(B, ref)$sample_summary
+
+rec <- recommend_configuration(B, list(example = ref),
+  methods = c("pgnnls", "pca_pgnnls"), tissue = "adult blood")
+selected <- select_best_configuration(B, list(example = ref), rec)
+selected$ranking[, c("config_id", "eligible", "selected")]
+
+if (!selected$abstained) {
+  ensemble <- ensemble_admissible_configurations(
+    selected, weighting = "sample_diagnostic"
+  )
+  ensemble$estimates
+  subset <- ensemble_admissible_configurations(
+    selected, user_target_cells = c("Bcell", "CD4T")
+  )
+  subset$expected_mass
+}
+```
+
+## Strict end-to-end deployment invariance with `MethFrozenPolicy`
+
+Cohort-level `select_best_configuration()` summarizes diagnostics across the
+evaluated batch, so adding arrays can shift batch medians or rankings. Locking
+the chosen configuration or admissible ensemble with `freeze_deconv_policy()`
+ensures that `deconvolve_frozen()` produces identical per-sample predictions
+regardless of batch composition, sample order, or failed arrays:
+
+```{r}
+policy <- freeze_deconv_policy(
+  selected, references = list(example = ref), weights = "sample_diagnostic"
+)
+deployed <- deconvolve_frozen(cbind(B, failed = NA_real_), policy)
+deployed$estimates
+deployed$sample_qc[, c("sample_id", "converged", "max_cii", "status")]
+
+development_model <- load_frozen_recommender()
+development_model$development_datasets
+```
+
+## Zero-bootstrap conformal intervals and ploidy stoichiometry
+
+```{r}
+set.seed(12)
+pred_cal <- matrix(runif(60, 0.1, 0.7), 3, 20,
+                   dimnames = list(c("Bcell", "CD4T", "Mono"), paste0("C", 1:20)))
+truth_cal <- pred_cal + matrix(rnorm(60, 0, 0.02), 3, 20, dimnames = dimnames(pred_cal))
+conformal <- calibrate_point_intervals_conformal(
+  pred_cal, truth_cal, pred_test = fit$estimates, conf = 0.95
+)
+conformal$calibrated_test$lower
+
+adjust_purity_for_ploidy(c(tumour_1 = 0.60, tumour_2 = 0.75), tumor_ploidy = c(3.8, 2.0))
+```
+
+`FIR` and `CII` summarize regularized inverse Fisher information in a centered
+linear reference model and serve as outcome-blind conditioning indicators rather
+than boundary-constrained variance identities. In split-conformal calibration,
+keep all repeated measurements from a participant in the same `cluster_id` unit;
+when `ceiling((n_units + 1) * conf) > n_units`, intervals return conservative
+`[0, 1]` abstention bounds.

@@ -1,0 +1,62 @@
+template:
+  bootstrap: 5
+reference:
+  - title: Input, references and compatibility
+    contents:
+      - read_methylation
+      - as_beta_matrix
+      - normalize_probe_ids
+      - detect_platform
+      - harmonize_probes
+      - read_idat
+      - preprocess_idat
+      - deconvolve_idat
+      - create_reference
+      - check_compatibility
+  - title: Deconvolution and method support
+    contents:
+      - deconvolve
+      - deconvolve_many
+      - project_simplex
+      - hierarchical_deconvolution
+      - deconvolve_houseman_idat
+      - deconvolve_episcore
+      - deconvolve_hitimed
+      - deconvolve_hibed
+      - deconvolve_methylresolver
+      - deconvolve_methylcc
+      - prepare_methylcc_dmrs
+      - estimate_refactor
+      - create_hierarchical_reference
+      - deconvolve_hmd
+      - calibrate_hmd_reporting
+      - list_methods
+      - method_info
+      - method_support_summary
+      - recommend_deconvolution
+      - select_best_result
+  - title: Frozen deployment, configuration selection and calibration
+    contents:
+      - freeze_deconv_policy
+      - deconvolve_frozen
+      - load_frozen_recommender
+      - calibrate_recommender
+      - calibrate_configuration_recommender
+      - recommend_configuration
+      - select_best_configuration
+      - ensemble_admissible_configurations
+      - calibrate_intervals_conformal
+      - calibrate_point_intervals_conformal
+      - adjust_purity_for_ploidy
+      - evaluate_ewas_missingness_stability
+  - title: Diagnostics, simulation and reporting
+    contents:
+      - diagnose_deconvolution
+      - diagnose_oor
+      - diagnose_missingness
+      - diagnose_oor_comparators
+      - impute_single_sample_reference_knn
+      - bootstrap_deconvolution
+      - simulate_mixtures
+      - benchmark_deconvolution
+      - write_qc_report

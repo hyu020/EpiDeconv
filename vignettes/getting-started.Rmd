@@ -1,0 +1,91 @@
+---
+title: "Getting started with EpiDeconvHub"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with EpiDeconvHub}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+## Overview
+
+EpiDeconvHub standardizes cell-type deconvolution across Illumina 450K, EPICv1,
+and EPICv2 DNA methylation arrays. It pairs compiled observed-probe subspace
+optimization with outcome-blind diagnostics, platform-matched configuration
+selection, frozen sample-invariant deployment, and calibrated prediction
+intervals.
+
+```{r}
+library(EpiDeconvHub)
+method_support_summary(refresh_availability = FALSE)
+```
+
+## Deconvolving a methylation beta matrix
+
+```{r}
+read_example <- function(name) {
+  as.matrix(read.delim(
+    system.file("extdata", name, package = "EpiDeconvHub"),
+    row.names = 1, check.names = FALSE
+  ))
+}
+
+reference <- create_reference(
+  read_example("example_reference.tsv"),
+  id = "example_reference",
+  tissue = "synthetic"
+)
+beta <- read_example("example_beta.tsv")
+truth <- read_example("example_truth.tsv")
+
+input <- read_methylation(beta, platform = "unknown")
+check_compatibility(input, reference, min_probes = 10)
+
+fit <- deconvolve(input, reference, method = "pgnnls", min_probes = 10)
+fit$estimates
+benchmark_deconvolution(fit, truth)$overall_rmse
+```
+
+## Diagnostics, frozen deployment, and conformal intervals
+
+```{r}
+diagnose_missingness(input, reference)$sample_summary
+diagnose_oor(input, fit, reference)
+diagnose_oor_comparators(input, fit, reference)
+
+policy <- freeze_deconv_policy(
+  "example_reference::pgnnls",
+  references = list(example_reference = reference),
+  min_probes = 10
+)
+frozen_fit <- deconvolve_frozen(input, policy)
+frozen_fit$sample_qc
+
+boot <- bootstrap_deconvolution(input, reference, method = "pgnnls",
+                                n_boot = 20, seed = 42, min_probes = 10,
+                                progress = FALSE)
+boot$lower[, 1:2, drop = FALSE]
+```
+
+Probe bootstrap intervals measure marker-set sensitivity. For distribution-free
+finite-sample coverage on new participants without resampling overhead, supply
+labelled calibration estimates to `calibrate_point_intervals_conformal()`. For
+solid tumours with chromosomal aneuploidy, use `adjust_purity_for_ploidy()` to
+convert between cell-count purity and DNA-mass methylation fraction.
+
+```{r}
+report_path <- tempfile(fileext = ".html")
+write_qc_report(fit, reference, report_path, input = input)
+file.exists(report_path)
+```
+
+## Companion hierarchical interfaces
+
+Core EpiDeconvHub provides two-stage conditional compartment decomposition via
+`hierarchical_deconvolution()`. Fixed-parent global quadratic-programming
+deconvolution (`method = "hmd"`) is available through compatibility adapters when
+the optional companion package `EpiDeconvHMD` is installed.
