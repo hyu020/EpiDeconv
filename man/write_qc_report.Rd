@@ -10,7 +10,7 @@ write_qc_report(
   file,
   input = NULL,
   recommendations = NULL,
-  title = "EpiDeconvHub quality-control report",
+  title = "EpiDeconv quality-control report",
   oor_calibration = NULL
 )
 }

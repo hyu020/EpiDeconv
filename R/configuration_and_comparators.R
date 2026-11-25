@@ -529,7 +529,7 @@ ensemble_admissible_configurations <- function(
 #' Head-to-head residual and OOR mismatch comparator diagnostics
 #'
 #' Evaluates four residual-based mismatch scores on identical per-sample observed
-#' probe subspaces: EpiDeconvHub's dimensionless reference-mean-normalized
+#' probe subspaces: EpiDeconv's dimensionless reference-mean-normalized
 #' `oor_score`, reconstruction RMSE `cetygo_rmse` (Seiler Vellame et al., 2023),
 #' reference-mean-conditioned `one_minus_partial_r2` (matching
 #' `deconvR::findPartialRsquared` via linear regression of `predicted` on
@@ -623,6 +623,7 @@ diagnose_oor_comparators <- function(input, result, reference, calibration = NUL
     sample_id = samples,
     observed_probes = obs_n,
     oor_score = oor_score,
+    s_oor = unname(simplex_oor_score(A, x)),
     cetygo_rmse = cetygo_rmse,
     one_minus_partial_r2 = one_minus_pr2,
     one_minus_r2 = one_minus_r2,

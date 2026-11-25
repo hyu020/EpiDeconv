@@ -126,6 +126,9 @@ detect_platform <- function(x) {
 #' Harmonize duplicate probe identifiers
 #' @param beta CpG-by-sample beta matrix.
 #' @param strategy Duplicate collapsing strategy.
+#' Detection P values rank technical detectability. They do not guarantee minimum
+#' cross-platform methylation error in discordant replicate families. Report
+#' replicate disagreement and compare mean/median sensitivity when appropriate.
 #' @param detection_p Optional matrix matching beta.
 #' @param normalize_ids Normalize terminal EPIC v2 suffixes before collapsing.
 #' @return Matrix with unique probe row names.

@@ -1,7 +1,7 @@
-Package: EpiDeconvHub
+Package: EpiDeconv
 Type: Package
 Title: Unified Deconvolution for Illumina DNA Methylation Microarrays
-Version: 0.6.0
+Version: 1.2.0
 Authors@R: c(
     person("Huichuan", "Yu", role = c("aut", "cre"),
            email = "yuhch5@mail.sysu.edu.cn")
@@ -23,12 +23,12 @@ Imports: Rcpp, stats
 LinkingTo: Rcpp, RcppArmadillo
 Suggests: AnnotationHub, bvls, EpiDeconvHMD, EpiDISH, EpiSCORE, ExperimentHub,
     FlowSorted.Blood.450k, FlowSorted.Blood.EPIC, glmnet, HiBED, HiTIMED,
-    knitr, methylCC, MethylResolver, minfi, rmarkdown, SummarizedExperiment,
+    ggplot2, patchwork, knitr, methylCC, MethylResolver, minfi, rmarkdown, SummarizedExperiment,
     TCA, testthat (>= 3.0.0)
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.0
 SystemRequirements: C++17
-URL: https://github.com/hyu020/EpiDeconvHub
-BugReports: https://github.com/hyu020/EpiDeconvHub/issues
+URL: https://github.com/hyu020/EpiDeconv
+BugReports: https://github.com/hyu020/EpiDeconv/issues

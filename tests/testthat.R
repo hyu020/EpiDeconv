@@ -1,4 +1,4 @@
 library(testthat)
-library(EpiDeconvHub)
-test_check("EpiDeconvHub")
+library(EpiDeconv)
+test_check("EpiDeconv")
 

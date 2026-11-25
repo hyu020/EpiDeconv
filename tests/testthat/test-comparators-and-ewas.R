@@ -45,7 +45,7 @@ test_that("development-only platform priors cannot borrow unmatched 450K panels 
     ifelse(dat$reference_id == "IDOL", 0.8, 0.01)
   )
   model <- calibrate_configuration_recommender(dat)
-  look <- EpiDeconvHub:::.lookup_configuration_error
+  look <- EpiDeconv:::.lookup_configuration_error
   for (p in c("EPICv1", "epic", "EPICv2", "epic_v2")) {
     hit <- look(model, "adult blood", p, FALSE, "IDOL")
     expect_equal(hit$table$mean_error, c(0.1, 0.1))

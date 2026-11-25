@@ -34,7 +34,7 @@ test_that("bundled configuration priors reproduce published development summarie
     c("GSE167998", "GSE182379", "GSE77797", "GSE127824", "GSE180970")
   )
   expect_false(model$external_truth_used)
-  path <- system.file("extdata", "configuration_development_metrics.tsv", package = "EpiDeconvHub")
+  path <- system.file("extdata", "configuration_development_metrics.tsv", package = "EpiDeconv")
   metrics <- read.delim(path)
   rebuilt <- calibrate_configuration_recommender(metrics)
   for (field in c("table", "platform_configuration_table", "configuration_table")) {

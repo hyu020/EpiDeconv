@@ -14,7 +14,10 @@ harmonize_probes(
 \arguments{
 \item{beta}{CpG-by-sample beta matrix.}
 
-\item{strategy}{Duplicate collapsing strategy.}
+\item{strategy}{Duplicate collapsing strategy.
+Detection P values rank technical detectability. They do not guarantee minimum
+cross-platform methylation error in discordant replicate families. Report
+replicate disagreement and compare mean/median sensitivity when appropriate.}
 
 \item{detection_p}{Optional matrix matching beta.}
 

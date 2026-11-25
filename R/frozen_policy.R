@@ -98,6 +98,7 @@
 #' @param min_probes Minimum observed signature probes per sample (default `50L`).
 #' @param min_retention Minimum fraction of reference signature probes per sample (default `0.5`).
 #' @param cbs_nu Optional scalar or named numeric vector of CBS tuning values.
+#' @param conformal_calibrator Optional independently pre-fitted MethConformalCalibrator.
 #' @param extra_args Optional named list of fixed solver arguments passed to [deconvolve()].
 #' @return A `MethFrozenPolicy` object for [deconvolve_frozen()].
 #' @examples
@@ -122,7 +123,10 @@ freeze_deconv_policy <- function(
     min_probes = 50L,
     min_retention = 0.5,
     cbs_nu = NULL,
-    extra_args = list()) {
+    extra_args = list(),
+    conformal_calibrator = NULL) {
+  if (!is.null(conformal_calibrator) && !inherits(conformal_calibrator, "MethConformalCalibrator"))
+    stop("conformal_calibrator must be a MethConformalCalibrator.", call. = FALSE)
   ref_idx <- .normalize_reference_list(references)
   if (!is.list(oor_calibration)) {
     stop("oor_calibration must be a named list of numeric null vectors.", call. = FALSE)
@@ -250,8 +254,9 @@ freeze_deconv_policy <- function(
     min_retention = as.numeric(min_retention),
     cbs_nu = cbs_nu,
     extra_args = extra_args,
+    conformal_calibrator = conformal_calibrator,
     created_at = Sys.time(),
-    version = "0.6.0"
+    version = "1.1.0"
   ), class = "MethFrozenPolicy")
 }
 
@@ -418,6 +423,16 @@ deconvolve_frozen <- function(input, policy, abstain_on_oor = FALSE, ...) {
     stringsAsFactors = FALSE
   )
 
+  intervals <- NULL
+  if (!is.null(policy$conformal_calibrator)) {
+    cm <- matrix(sample_max_cii, nrow = n, ncol = nrow(est),
+                 dimnames = list(sample_ids, rownames(est)))
+    intervals <- predict_dual_conformal_intervals(policy$conformal_calibrator, t(est),
+      cii_new = cm, s_oor_new = sample_max_oor,
+      p_oor_new = if (all(is.na(sample_min_oor_p))) NULL else sample_min_oor_p,
+      oor_alpha = policy$oor_alpha, cii_max = policy$cii_gate)
+    intervals <- lapply(intervals, function(x) if (is.matrix(x)) t(x) else x)
+  }
   runtime <- proc.time()[[3L]] - start_t
   if (m_cnt == 1L) {
     out <- fits[[1L]]
@@ -426,6 +441,7 @@ deconvolve_frozen <- function(input, policy, abstain_on_oor = FALSE, ...) {
     out$frozen_policy <- TRUE
     out$policy_mode <- "single_frozen"
     out$sample_qc <- sample_qc
+    out$intervals <- intervals
     if (isTRUE(abstain_on_oor)) out$abstained_samples <- sample_ids[oor_flagged]
     return(out)
   }
@@ -459,6 +475,7 @@ deconvolve_frozen <- function(input, policy, abstain_on_oor = FALSE, ...) {
     target_cells = policy$target_cells,
     frozen_policy = TRUE,
     policy_mode = paste0("frozen_ensemble_", policy$weight_mode),
+    intervals = intervals,
     sample_qc = sample_qc,
     abstained_samples = if (isTRUE(abstain_on_oor)) sample_ids[oor_flagged] else character(),
     runtime_seconds = runtime
@@ -481,6 +498,12 @@ deconvolve_frozen <- function(input, policy, abstain_on_oor = FALSE, ...) {
 #'   (e.g. `sqrt(cii_matrix)`). If `NULL`, uses unscaled absolute residuals.
 #' @param scale_test Optional positive scaling matrix aligned to `pred_test`.
 #' @param clip_unit Logical; clip finite intervals to `[0, 1]` (default `TRUE`).
+#' @param calibrator Optional pre-frozen calibrator; target truth is unused in this mode.
+#' @param scale_mode Optional dual CII/OOR or CII-only fit mode.
+#' @param cii_cal,cii_test Cell-by-sample CII matrices.
+#' @param s_oor_cal,s_oor_test Per-sample OOR scores.
+#' @param p_oor_test Calibrated target OOR probabilities.
+#' @param null_oor_median Pre-frozen null median for dual scaling.
 #' @param min_scale Minimum positive scaling divisor floor (default `1e-4`).
 #' @return A `MethPointConformalCalibration` list with `cell_quantiles`,
 #'   `global_quantile`, `n_calibration_units`, `calibration_mode`, and optional
@@ -504,7 +527,28 @@ calibrate_point_intervals_conformal <- function(
     scale_cal = NULL,
     scale_test = NULL,
     clip_unit = TRUE,
-    min_scale = 1e-4) {
+    min_scale = 1e-4, calibrator = NULL, scale_mode = NULL,
+    cii_cal = NULL, cii_test = NULL, s_oor_cal = NULL, s_oor_test = NULL,
+    p_oor_test = NULL, null_oor_median = NULL) {
+  if (!is.null(calibrator) || !is.null(scale_mode)) {
+    if (is.null(calibrator)) {
+      pc <- t(as.matrix(pred_cal)); yt <- t(as.matrix(truth_cal))
+      calibrator <- fit_dual_conformal_calibrator(pc, yt,
+        unit_id = cluster_id %||% rownames(pc),
+        cii_mat = if (is.null(cii_cal)) NULL else t(cii_cal),
+        s_oor = s_oor_cal, null_oor_median = null_oor_median,
+        alpha = 1 - conf, scale_mode = scale_mode)
+    }
+    z <- if (is.null(pred_test)) NULL else predict_dual_conformal_intervals(
+      calibrator, t(as.matrix(pred_test)),
+      cii_new = if (is.null(cii_test)) NULL else t(cii_test),
+      s_oor_new = s_oor_test, p_oor_new = p_oor_test)
+    if (!is.null(z)) z <- lapply(z, function(x) if (is.matrix(x)) t(x) else x)
+    return(structure(list(conf = 1 - calibrator$alpha,
+      calibration_mode = calibrator$scale_mode, cell_quantiles = calibrator$q_hat,
+      n_calibration_units = calibrator$n_units, calibrator = calibrator,
+      calibrated_test = z), class = "MethPointConformalCalibration"))
+  }
   pred_cal <- as.matrix(pred_cal)
   truth_cal <- as.matrix(truth_cal)
   if (length(conf) != 1L || !is.finite(conf) || conf <= 0 || conf >= 1) {

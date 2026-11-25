@@ -20,4 +20,4 @@ outcome-blind diagnostics rather than borrowing an unmatched platform prior.
 References and optional upstream packages are supplied separately under their
 providers' licences.
 
-Source: EpiDeconvHub development benchmarks, version 0.6.0.
+Source: EpiDeconv development benchmarks, version 0.6.0.

@@ -1,4 +1,4 @@
-name: R-CMD-check
+name: EpiDeconv v1.2.0 R-CMD-check
 
 on:
   push:

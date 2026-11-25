@@ -13,3 +13,4 @@
 ^docs$
 ^USER_GUIDE_(EN|ZH)\.md$
 ^REVIEWER_ACCESS\.md$
+(^|/)Rplots\.pdf$

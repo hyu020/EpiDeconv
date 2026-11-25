@@ -1,10 +1,10 @@
-citHeader("To cite EpiDeconvHub in publications, use:")
+citHeader("To cite EpiDeconv in publications, use:")
 
 bibentry(
   bibtype = "Manual",
-  title = "EpiDeconvHub: Unified Deconvolution for Illumina DNA Methylation Microarrays",
+  title = "EpiDeconv: Unified Deconvolution for Illumina DNA Methylation Microarrays",
   author = c(person("Huichuan", "Yu")),
   year = "2026",
-  note = "R package version 0.6.0",
-  url = "https://github.com/hyu020/EpiDeconvHub"
+  note = "R package version 1.2.0",
+  url = "https://github.com/hyu020/EpiDeconv"
 )

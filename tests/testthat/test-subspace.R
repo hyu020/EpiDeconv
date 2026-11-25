@@ -16,7 +16,7 @@ test_that("packed masks preserve NUL bytes and eight-probe boundaries", {
   x <- subspace_fixture(97)
   x$B[1:8, 1] <- NA
   x$B[9:16, 2] <- NA
-  g <- EpiDeconvHub:::.group_samples_by_missingness(x$B)
+  g <- EpiDeconv:::.group_samples_by_missingness(x$B)
   expect_equal(length(g), 4L)
   expect_identical(unname(g[[1]]$probe_indices), 9:97)
   expect_identical(sort(unlist(lapply(g, `[[`, "sample_indices"))), 1:7)
@@ -70,7 +70,7 @@ test_that("FIR and CII obey nested information ordering and variance algebra", {
   sig <- function(A) crossprod(scale(A, scale = FALSE)) + diag(1e-10, 3)
   ratio <- diag(solve(sig(x$A[-(1:8), ]))) / diag(solve(sig(x$A)))
   expect_equal(unname(d$cii_matrix[, 2]), unname(ratio), tolerance = 1e-7)
-  r <- EpiDeconvHub:::.r_subspace_identifiability_fallback(x$A, B)
+  r <- EpiDeconv:::.r_subspace_identifiability_fallback(x$A, B)
   expect_equal(unname(d$cii_matrix), unname(r$cii_matrix), tolerance = 1e-6)
   structural <- diagnose_missingness(B[-(1:8), , drop = FALSE], x$ref)
   expect_equal(structural$sample_summary$fir[1], d$sample_summary$fir[2], tolerance = 1e-8)
@@ -168,7 +168,7 @@ test_that("offline Houseman reference objects resolve in a local environment", {
   reference <- structure(list(marker = "cached"), class = "RGChannelSet")
   testthat::local_mocked_bindings(read_idat = function(...) {
     structure(list(), class = "RGChannelSet")
-  }, .package = "EpiDeconvHub")
+  }, .package = "EpiDeconv")
   testthat::local_mocked_bindings(estimateCellCounts2 = function(rgSet,
       referenceset, ...) {
     expect_identical(get(referenceset), reference)

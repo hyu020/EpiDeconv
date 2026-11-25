@@ -27,7 +27,7 @@
 #' @export
 write_qc_report <- function(result, reference, file, input = NULL,
                             recommendations = NULL,
-                            title = "EpiDeconvHub quality-control report",
+                            title = "EpiDeconv quality-control report",
                             oor_calibration = NULL) {
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)

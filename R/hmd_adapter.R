@@ -48,7 +48,7 @@ create_hierarchical_reference <- function(reference, groups,
 #'
 #' Compatibility adapter delegating fixed-parent quadratic-programming
 #' deconvolution to the optional companion package `EpiDeconvHMD`. For two-stage
-#' conditional compartment reconstruction in core `EpiDeconvHub`, see
+#' conditional compartment reconstruction in core `EpiDeconv`, see
 #' [hierarchical_deconvolution()].
 #'
 #' @param input A `MethArrayInput` or CpG-by-sample beta matrix.

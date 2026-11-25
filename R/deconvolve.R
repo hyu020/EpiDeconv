@@ -20,9 +20,9 @@
 #' @return A `MethDeconvResult` (or `MethLatentCompositionResult` for `refactor`).
 #' @examples
 #' reference_file <- system.file("extdata", "example_reference.tsv",
-#'                               package = "EpiDeconvHub")
+#'                               package = "EpiDeconv")
 #' beta_file <- system.file("extdata", "example_beta.tsv",
-#'                          package = "EpiDeconvHub")
+#'                          package = "EpiDeconv")
 #' reference_matrix <- as.matrix(utils::read.delim(reference_file,
 #'                                                  row.names = 1,
 #'                                                  check.names = FALSE))
@@ -137,6 +137,8 @@ deconvolve <- function(input, reference = NULL,
   pca_metrics <- vector("list", ncol(B))
   groups <- .group_samples_by_missingness(B)
   start <- proc.time()[[3L]]
+  use_pca_cpp <- method == "pca_pgnnls" && engine != "R" &&
+    exists("cpp_pca_pgnnls_subspace_batch", mode = "function")
   use_cpp <- method == "pgnnls" && engine != "R" &&
     exists("cpp_pgnnls_subspace_batch", mode = "function")
   if (engine == "cpp" && !method %in% c("pgnnls", "pca_pgnnls")) {
@@ -145,7 +147,26 @@ deconvolve <- function(input, reference = NULL,
   if (engine == "cpp" && method == "pgnnls" && !use_cpp) {
     stop("The C++ engine is unavailable.", call. = FALSE)
   }
-  if (use_cpp) {
+  if (use_pca_cpp) {
+    if (!is.null(dots$max_components) && (length(dots$max_components) != 1L ||
+        !is.finite(dots$max_components) || dots$max_components < 1 ||
+        dots$max_components != as.integer(dots$max_components)))
+      stop("max_components must be a positive integer.", call. = FALSE)
+    fit_cpp <- cpp_pca_pgnnls_subspace_batch(A, B,
+      var_thresh = dots$variance_explained %||% 0.99, sum_to_one = sum_to_one,
+      group_masks = !isFALSE(dots$group_masks),
+      min_probes = max(min_probes, ceiling(min_retention * nrow(reference$matrix))),
+      tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+      max_components = dots$max_components %||% 0L)
+    estimates[,] <- t(fit_cpp$estimates); residual[] <- fit_cpp$full_rmse
+    for (j in seq_len(ncol(B))) {
+      convergence[[j]] <- list(converged = as.logical(fit_cpp$converged[[j]]),
+        iterations = fit_cpp$iterations[[j]], engine = "cpp",
+        projected_gradient = fit_cpp$projected_gradient[[j]])
+      pca_metrics[[j]] <- c(rank_used = fit_cpp$rank_used[[j]],
+        subspace_rmse = fit_cpp$subspace_rmse[[j]], orthogonal_rmse = fit_cpp$orthogonal_rmse[[j]])
+    }
+  } else if (use_cpp) {
     fit_cpp <- cpp_pgnnls_subspace_batch(
       A, B, nrow(reference$matrix), min_probes, min_retention, sum_to_one,
       tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,

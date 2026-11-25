@@ -224,7 +224,7 @@ calibrate_recommender <- function(metrics, error_metric = "rmse",
 load_frozen_recommender <- function(type = c("configuration", "method")) {
   type <- match.arg(type)
   path <- system.file(
-    "extdata", "frozen_recommender_model.rds", package = "EpiDeconvHub"
+    "extdata", "frozen_recommender_model.rds", package = "EpiDeconv"
   )
   if (!nzchar(path) || !file.exists(path)) {
     stop("The frozen recommender resource is missing from this installation.",

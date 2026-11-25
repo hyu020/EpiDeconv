@@ -68,7 +68,7 @@ A \code{MethDeconvResult} returned by \code{EpiDeconvHMD}.
 \description{
 Compatibility adapter delegating fixed-parent quadratic-programming
 deconvolution to the optional companion package \code{EpiDeconvHMD}. For two-stage
-conditional compartment reconstruction in core \code{EpiDeconvHub}, see
+conditional compartment reconstruction in core \code{EpiDeconv}, see
 \code{\link[=hierarchical_deconvolution]{hierarchical_deconvolution()}}.
 }
 \examples{

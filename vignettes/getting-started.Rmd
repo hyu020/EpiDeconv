@@ -1,8 +1,8 @@
 ---
-title: "Getting started with EpiDeconvHub"
+title: "Getting started with EpiDeconv"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Getting started with EpiDeconvHub}
+  %\VignetteIndexEntry{Getting started with EpiDeconv}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -13,14 +13,14 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 
 ## Overview
 
-EpiDeconvHub standardizes cell-type deconvolution across Illumina 450K, EPICv1,
+EpiDeconv standardizes cell-type deconvolution across Illumina 450K, EPICv1,
 and EPICv2 DNA methylation arrays. It pairs compiled observed-probe subspace
 optimization with outcome-blind diagnostics, platform-matched configuration
 selection, frozen sample-invariant deployment, and calibrated prediction
 intervals.
 
 ```{r}
-library(EpiDeconvHub)
+library(EpiDeconv)
 method_support_summary(refresh_availability = FALSE)
 ```
 
@@ -29,7 +29,7 @@ method_support_summary(refresh_availability = FALSE)
 ```{r}
 read_example <- function(name) {
   as.matrix(read.delim(
-    system.file("extdata", name, package = "EpiDeconvHub"),
+    system.file("extdata", name, package = "EpiDeconv"),
     row.names = 1, check.names = FALSE
   ))
 }
@@ -85,7 +85,7 @@ file.exists(report_path)
 
 ## Companion hierarchical interfaces
 
-Core EpiDeconvHub provides two-stage conditional compartment decomposition via
+Core EpiDeconv provides two-stage conditional compartment decomposition via
 `hierarchical_deconvolution()`. Fixed-parent global quadratic-programming
 deconvolution (`method = "hmd"`) is available through compatibility adapters when
 the optional companion package `EpiDeconvHMD` is installed.

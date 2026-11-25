@@ -11,8 +11,8 @@ install.packages(c("Rcpp", "RcppArmadillo", "testthat", "knitr", "rmarkdown"))
 ```
 
 ```sh
-R CMD build EpiDeconvHub
-R CMD check --no-manual EpiDeconvHub_0.6.0.tar.gz
+R CMD build EpiDeconv
+R CMD check --no-manual EpiDeconv_1.2.0.tar.gz
 ```
 
 Optional third-party backends and companion packages are declared in `Suggests`;
@@ -30,9 +30,9 @@ five development cohorts `GSE167998`, `GSE182379`, `GSE77797`, `GSE127824`, and
 `GSE180970`):
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 path <- system.file("extdata", "configuration_development_metrics.tsv",
-                    package = "EpiDeconvHub")
+                    package = "EpiDeconv")
 rebuilt <- calibrate_configuration_recommender(read.delim(path))
 ```
 
@@ -54,7 +54,7 @@ renv::restore(lockfile = "renv.lock")
 ```
 
 Third-party reference matrices retain their original provider licences. For
-reproducible empirical analyses, record the package version (`0.6.0`), reference
+reproducible empirical analyses, record the package version (`1.2.0`), reference
 identifier and checksum, preprocessing method, detection-P threshold, frozen
 policy object (`MethFrozenPolicy`), and random seed.
 

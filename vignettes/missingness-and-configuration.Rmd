@@ -14,7 +14,7 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ## Observed-probe subspaces and sample-local ensembling
 
 ```{r}
-library(EpiDeconvHub)
+library(EpiDeconv)
 set.seed(44)
 A <- matrix(runif(300), 100, 3,
   dimnames = list(paste0("cg", 1:100), c("Bcell", "CD4T", "Mono")))

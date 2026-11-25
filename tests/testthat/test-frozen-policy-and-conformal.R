@@ -4,8 +4,8 @@ test_that("cpp_pgnnls_subspace_batch group_masks=FALSE matches grouped output ex
   B[1:12, 1:4] <- NA_real_
   B[20:30, 5:6] <- NA_real_
   B[40:105, 12] <- NA_real_
-  grp <- EpiDeconvHub:::cpp_pgnnls_subspace_batch(x$A, B, nrow(x$A), group_masks = TRUE)
-  ungrp <- EpiDeconvHub:::cpp_pgnnls_subspace_batch(x$A, B, nrow(x$A), group_masks = FALSE)
+  grp <- EpiDeconv:::cpp_pgnnls_subspace_batch(x$A, B, nrow(x$A), group_masks = TRUE)
+  ungrp <- EpiDeconv:::cpp_pgnnls_subspace_batch(x$A, B, nrow(x$A), group_masks = FALSE)
   expect_lt(grp$unique_mask_groups, ungrp$unique_mask_groups)
   expect_equal(ungrp$unique_mask_groups, 11L)
   expect_true(all(is.na(grp$estimates[, 12])))

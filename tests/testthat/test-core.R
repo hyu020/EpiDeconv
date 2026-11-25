@@ -32,15 +32,15 @@ test_that("projected solver recovers noiseless mixtures", {
 
 test_that("archived minimal test data recover the published truth", {
   reference_matrix <- as.matrix(utils::read.delim(
-    system.file("extdata", "example_reference.tsv", package = "EpiDeconvHub"),
+    system.file("extdata", "example_reference.tsv", package = "EpiDeconv"),
     row.names = 1L, check.names = FALSE
   ))
   beta <- as.matrix(utils::read.delim(
-    system.file("extdata", "example_beta.tsv", package = "EpiDeconvHub"),
+    system.file("extdata", "example_beta.tsv", package = "EpiDeconv"),
     row.names = 1L, check.names = FALSE
   ))
   truth <- as.matrix(utils::read.delim(
-    system.file("extdata", "example_truth.tsv", package = "EpiDeconvHub"),
+    system.file("extdata", "example_truth.tsv", package = "EpiDeconv"),
     row.names = 1L, check.names = FALSE
   ))
   reference <- create_reference(reference_matrix, id = "archived_fixture",

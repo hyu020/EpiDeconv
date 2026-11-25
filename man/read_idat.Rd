@@ -8,7 +8,7 @@ read_idat(
   path,
   recursive = TRUE,
   decompress = TRUE,
-  cache_dir = tempfile("epideconvhub_idat_"),
+  cache_dir = tempfile("epideconv_idat_"),
   extended = TRUE
 )
 }

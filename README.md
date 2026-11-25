@@ -1,6 +1,6 @@
-# EpiDeconvHub
+# EpiDeconv
 
-EpiDeconvHub estimates cell-type composition from Illumina 450K, EPICv1, and
+EpiDeconv estimates cell-type composition from Illumina 450K, EPICv1, and
 EPICv2 DNA methylation microarrays. It combines compiled C++17 observed-probe
 subspace optimization, subspace Fisher information and empirical reference
 mismatch diagnostics, platform-matched configuration selection and admissible
@@ -8,7 +8,7 @@ ensembling, strict end-to-end sample-invariant frozen deployment,
 participant-clustered conformal intervals, and tumour ploidy stoichiometry in a
 unified R/C++17 framework.
 
-Version **0.6.0** implements the complete methodology described in the
+Version **1.2.0** implements the complete methodology described in the
 accompanying study. There are 18 supported independent backends, including
 optional third-party and companion adapters; the subset runnable in a local R
 session depends on installed optional packages and reference resources. Use
@@ -19,13 +19,13 @@ backends, aliases, literature entries, and locally runnable methods.
 
 ```r
 install.packages("remotes")
-remotes::install_github("hyu020/EpiDeconvHub", ref = "v0.6.0")
+remotes::install_github("hyu020/EpiDeconv", ref = "v1.2.0")
 ```
 
 Or install from the versioned source archive:
 
 ```r
-install.packages("EpiDeconvHub_0.6.0.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconv_1.2.0.tar.gz", repos = NULL, type = "source")
 ```
 
 R >= 4.3.0 and a C++17 compiler toolchain are required (on Windows, install the
@@ -37,9 +37,9 @@ matrices are installed separately under their providers' licences.
 The bundled synthetic fixture runs without external downloads:
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 read_example <- function(name) as.matrix(read.delim(
-  system.file("extdata", name, package = "EpiDeconvHub"),
+  system.file("extdata", name, package = "EpiDeconv"),
   row.names = 1, check.names = FALSE
 ))
 
@@ -126,10 +126,10 @@ if (!selection$abstained) {
 - [Peer-review access](REVIEWER_ACCESS.md)
 
 ```r
-vignette("getting-started", package = "EpiDeconvHub")
-vignette("missingness-and-configuration", package = "EpiDeconvHub")
-citation("EpiDeconvHub")
+vignette("getting-started", package = "EpiDeconv")
+vignette("missingness-and-configuration", package = "EpiDeconv")
+citation("EpiDeconv")
 ```
 
 Patient-level clinical data and third-party restricted reference matrices are not
-redistributed inside the package. EpiDeconvHub is licensed under GPL-3.
+redistributed inside the package. EpiDeconv is licensed under GPL-3.

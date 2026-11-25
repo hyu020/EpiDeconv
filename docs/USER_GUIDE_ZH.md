@@ -1,6 +1,6 @@
-# EpiDeconvHub 用户逐步指南（中文版）
+# EpiDeconv 用户逐步指南（中文版）
 
-本指南面向第一次使用 EpiDeconvHub 的用户，重点不是“让函数跑完”，而是得到可审计、不会因求解器细节而误用的甲基化细胞组成结果。示例以 Illumina 450K 脐带血 Beta 矩阵为例；成人血液、肿瘤或其他组织必须换成匹配的参考矩阵和组织参数。
+本指南面向第一次使用 EpiDeconv 的用户，重点不是“让函数跑完”，而是得到可审计、不会因求解器细节而误用的甲基化细胞组成结果。示例以 Illumina 450K 脐带血 Beta 矩阵为例；成人血液、肿瘤或其他组织必须换成匹配的参考矩阵和组织参数。
 
 ## 先选择你的入口
 
@@ -62,11 +62,11 @@ str(input, max.level = 1)
 str(reference, max.level = 1)
 ```
 
-如果报`could not find function`，先确认已经运行`library(EpiDeconvHub)`；如果报`there is no package called ...`，安装报错中点名的可选依赖。
+如果报`could not find function`，先确认已经运行`library(EpiDeconv)`；如果报`there is no package called ...`，安装报错中点名的可选依赖。
 
 ## 第0步：明确输入和适用范围
 
-EpiDeconvHub 接受：
+EpiDeconv 接受：
 
 - 行为 CpG 探针、列为样本的 Beta 矩阵；或
 - 成对 IDAT 文件（需要 `minfi` 等可选依赖）。
@@ -80,17 +80,17 @@ EpiDeconvHub 接受：
 ```r
 install.packages("remotes")
 remotes::install_github(
-  "hyu020/EpiDeconvHub",
-  ref = "v0.6.0",
+  "hyu020/EpiDeconv",
+  ref = "v1.2.0",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-如果使用 0.6.0 源码包：
+如果使用 1.2.0 源码包：
 
 ```r
-install.packages("EpiDeconvHub_0.6.0.tar.gz",
+install.packages("EpiDeconv_1.2.0.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -124,9 +124,9 @@ HiTIMED、HiBED、EpiSCORE、methylCC和MethylResolver的安装来源可能不�
 安装后记录版本并检查当前环境真正能运行的方法：
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 
-packageVersion("EpiDeconvHub")
+packageVersion("EpiDeconv")
 method_support_summary()
 
 method_table <- list_methods(refresh_availability = TRUE)
@@ -730,7 +730,7 @@ model <- load_frozen_recommender()
 
 `type = "configuration"`（默认）加载由 `extdata/configuration_development_metrics.tsv`
 确定性重建的平台分层参考×求解器模型；`type = "method"` 返回其求解器层级投影。两者均只使用
-开发队列数据；联合配置与冻结策略部署见下文 0.6.0 示例。
+开发队列数据；联合配置与冻结策略部署见下文 1.2.0 示例。
 
 ### `calibrate_recommender()`
 
@@ -971,7 +971,7 @@ write_qc_report(
   result, reference, file,
   input = NULL,
   recommendations = NULL,
-  title = "EpiDeconvHub quality-control report"
+  title = "EpiDeconv quality-control report"
 )
 ```
 
@@ -986,7 +986,7 @@ read_idat(
   path,
   recursive = TRUE,
   decompress = TRUE,
-  cache_dir = tempfile("epideconvhub_idat_"),
+  cache_dir = tempfile("epideconv_idat_"),
   extended = TRUE
 )
 ```
@@ -1044,7 +1044,7 @@ deconvolve_houseman_idat(
   probe_select = "IDOL",
   cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
   reference_platform = "IlluminaHumanMethylationEPIC",
-  cache_dir = tempfile("epideconvhub_houseman_idat_"),
+  cache_dir = tempfile("epideconv_houseman_idat_"),
   ...
 )
 ```
@@ -1190,7 +1190,7 @@ benchmark_deconvolution(estimate, truth)
 # 附录B：一段可以直接改路径运行的完整模板
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 
 # 1. 修改三个路径
 beta_file <- "input/beta_matrix.tsv"
@@ -1301,7 +1301,7 @@ writeLines(
 提供，主包保留兼容委托适配器；两阶段条件组分分解则直接由主包原生函数
 `hierarchical_deconvolution()` 提供。
 
-## 0.6.0 平台匹配、冻结策略部署与保形校准完整指南
+## 1.2.0 平台匹配、冻结策略部署与保形校准完整指南
 
 ### 缺失探针与观测子空间不变性
 
@@ -1314,9 +1314,9 @@ writeLines(
 ### 联合配置选择、单样本诊断加权与端到端冻结策略（`MethFrozenPolicy`）
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 read_example <- function(name) as.matrix(read.delim(
-  system.file("extdata", name, package = "EpiDeconvHub"),
+  system.file("extdata", name, package = "EpiDeconv"),
   row.names = 1, check.names = FALSE
 ))
 ref <- create_reference(read_example("example_reference.tsv"), "example", "synthetic")

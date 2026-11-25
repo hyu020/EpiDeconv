@@ -55,9 +55,9 @@ Deconvolve methylation samples
 }
 \examples{
 reference_file <- system.file("extdata", "example_reference.tsv",
-                              package = "EpiDeconvHub")
+                              package = "EpiDeconv")
 beta_file <- system.file("extdata", "example_beta.tsv",
-                         package = "EpiDeconvHub")
+                         package = "EpiDeconv")
 reference_matrix <- as.matrix(utils::read.delim(reference_file,
                                                  row.names = 1,
                                                  check.names = FALSE))

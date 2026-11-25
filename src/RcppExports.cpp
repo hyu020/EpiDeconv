@@ -11,9 +11,28 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// cpp_pca_pgnnls_subspace_batch
+Rcpp::List cpp_pca_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const double var_thresh, const bool sum_to_one, const bool group_masks, const int min_probes, const double tol, const int max_iter, const int max_components);
+RcppExport SEXP _EpiDeconv_cpp_pca_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP var_threshSEXP, SEXP sum_to_oneSEXP, SEXP group_masksSEXP, SEXP min_probesSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_componentsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const double >::type var_thresh(var_threshSEXP);
+    Rcpp::traits::input_parameter< const bool >::type sum_to_one(sum_to_oneSEXP);
+    Rcpp::traits::input_parameter< const bool >::type group_masks(group_masksSEXP);
+    Rcpp::traits::input_parameter< const int >::type min_probes(min_probesSEXP);
+    Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_components(max_componentsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pca_pgnnls_subspace_batch(A, B, var_thresh, sum_to_one, group_masks, min_probes, tol, max_iter, max_components));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_pgnnls_batch
 Rcpp::List cpp_pgnnls_batch(const arma::mat& A, const arma::mat& B, const bool sum_to_one, const double tol, const int max_iter);
-RcppExport SEXP _EpiDeconvHub_cpp_pgnnls_batch(SEXP ASEXP, SEXP BSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP) {
+RcppExport SEXP _EpiDeconv_cpp_pgnnls_batch(SEXP ASEXP, SEXP BSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -28,7 +47,7 @@ END_RCPP
 }
 // cpp_pgnnls_subspace_batch
 Rcpp::List cpp_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const int total_ref_probes, const int min_probes, const double min_retention, const bool sum_to_one, const double tol, const int max_iter, const bool group_masks);
-RcppExport SEXP _EpiDeconvHub_cpp_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP group_masksSEXP) {
+RcppExport SEXP _EpiDeconv_cpp_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP group_masksSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -47,7 +66,7 @@ END_RCPP
 }
 // cpp_subspace_identifiability
 Rcpp::List cpp_subspace_identifiability(const arma::mat& A, const arma::mat& B, const double ridge);
-RcppExport SEXP _EpiDeconvHub_cpp_subspace_identifiability(SEXP ASEXP, SEXP BSEXP, SEXP ridgeSEXP) {
+RcppExport SEXP _EpiDeconv_cpp_subspace_identifiability(SEXP ASEXP, SEXP BSEXP, SEXP ridgeSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -60,13 +79,14 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_EpiDeconvHub_cpp_pgnnls_batch", (DL_FUNC) &_EpiDeconvHub_cpp_pgnnls_batch, 5},
-    {"_EpiDeconvHub_cpp_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconvHub_cpp_pgnnls_subspace_batch, 9},
-    {"_EpiDeconvHub_cpp_subspace_identifiability", (DL_FUNC) &_EpiDeconvHub_cpp_subspace_identifiability, 3},
+    {"_EpiDeconv_cpp_pca_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pca_pgnnls_subspace_batch, 9},
+    {"_EpiDeconv_cpp_pgnnls_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_batch, 5},
+    {"_EpiDeconv_cpp_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_subspace_batch, 9},
+    {"_EpiDeconv_cpp_subspace_identifiability", (DL_FUNC) &_EpiDeconv_cpp_subspace_identifiability, 3},
     {NULL, NULL, 0}
 };
 
-RcppExport void R_init_EpiDeconvHub(DllInfo *dll) {
+RcppExport void R_init_EpiDeconv(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
 }

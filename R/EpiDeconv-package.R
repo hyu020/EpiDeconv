@@ -1,4 +1,4 @@
 #' @keywords internal
-#' @useDynLib EpiDeconvHub, .registration = TRUE
+#' @useDynLib EpiDeconv, .registration = TRUE
 #' @importFrom Rcpp evalCpp
 "_PACKAGE"

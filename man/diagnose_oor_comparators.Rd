@@ -25,7 +25,7 @@ empirical upper-tail P values.
 }
 \description{
 Evaluates four residual-based mismatch scores on identical per-sample observed
-probe subspaces: EpiDeconvHub's dimensionless reference-mean-normalized
+probe subspaces: EpiDeconv's dimensionless reference-mean-normalized
 \code{oor_score}, reconstruction RMSE \code{cetygo_rmse} (Seiler Vellame et al., 2023),
 reference-mean-conditioned \code{one_minus_partial_r2} (matching
 \code{deconvR::findPartialRsquared} via linear regression of \code{predicted} on

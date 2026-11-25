@@ -17,7 +17,8 @@ freeze_deconv_policy(
   min_probes = 50L,
   min_retention = 0.5,
   cbs_nu = NULL,
-  extra_args = list()
+  extra_args = list(),
+  conformal_calibrator = NULL
 )
 }
 \arguments{
@@ -50,6 +51,8 @@ null vectors indexed by \code{reference_id}.}
 \item{cbs_nu}{Optional scalar or named numeric vector of CBS tuning values.}
 
 \item{extra_args}{Optional named list of fixed solver arguments passed to \code{\link[=deconvolve]{deconvolve()}}.}
+
+\item{conformal_calibrator}{Optional independently pre-fitted MethConformalCalibrator.}
 }
 \value{
 A \code{MethFrozenPolicy} object for \code{\link[=deconvolve_frozen]{deconvolve_frozen()}}.

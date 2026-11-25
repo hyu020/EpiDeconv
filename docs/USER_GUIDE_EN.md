@@ -1,6 +1,6 @@
-# EpiDeconvHub Step-by-Step User Guide (English)
+# EpiDeconv Step-by-Step User Guide (English)
 
-This guide is for first-time EpiDeconvHub users. Its goal is not merely to make the functions finish, but to produce an auditable cell-composition analysis that is not silently invalidated by solver behavior. The worked example uses an Illumina 450K cord-blood beta matrix. Adult blood, tumour, and other tissues require a matching reference and tissue setting.
+This guide is for first-time EpiDeconv users. Its goal is not merely to make the functions finish, but to produce an auditable cell-composition analysis that is not silently invalidated by solver behavior. The worked example uses an Illumina 450K cord-blood beta matrix. Adult blood, tumour, and other tissues require a matching reference and tissue setting.
 
 ## Choose your starting point
 
@@ -62,11 +62,11 @@ str(input, max.level = 1)
 str(reference, max.level = 1)
 ```
 
-If R says `could not find function`, first run `library(EpiDeconvHub)`. If it says `there is no package called ...`, install the optional dependency named in the error.
+If R says `could not find function`, first run `library(EpiDeconv)`. If it says `there is no package called ...`, install the optional dependency named in the error.
 
 ## Step 0: Confirm that your input is in scope
 
-EpiDeconvHub accepts:
+EpiDeconv accepts:
 
 - a beta matrix with CpG probes in rows and samples in columns; or
 - paired IDAT files, with optional dependencies such as `minfi`.
@@ -80,17 +80,17 @@ To install the versioned release:
 ```r
 install.packages("remotes")
 remotes::install_github(
-  "hyu020/EpiDeconvHub",
-  ref = "v0.6.0",
+  "hyu020/EpiDeconv",
+  ref = "v1.2.0",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-To install the 0.6.0 source tarball:
+To install the 1.2.0 source tarball:
 
 ```r
-install.packages("EpiDeconvHub_0.6.0.tar.gz",
+install.packages("EpiDeconv_1.2.0.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -124,9 +124,9 @@ HiTIMED, HiBED, EpiSCORE, methylCC, and MethylResolver may not be installed from
 Record the installed version and inspect what is genuinely runnable in the current environment:
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 
-packageVersion("EpiDeconvHub")
+packageVersion("EpiDeconv")
 method_support_summary()
 
 method_table <- list_methods(refresh_availability = TRUE)
@@ -731,7 +731,7 @@ model <- load_frozen_recommender()
 `type = "configuration"` (default) loads the platform-stratified `(reference, solver)`
 model rebuilt from `extdata/configuration_development_metrics.tsv`;
 `type = "method"` returns its solver-level projection. Both use development
-cohorts only. See the 0.6.0 workflow below for configuration and frozen-policy use.
+cohorts only. See the 1.2.0 workflow below for configuration and frozen-policy use.
 
 ### `calibrate_recommender()`
 
@@ -974,7 +974,7 @@ write_qc_report(
   result, reference, file,
   input = NULL,
   recommendations = NULL,
-  title = "EpiDeconvHub quality-control report"
+  title = "EpiDeconv quality-control report"
 )
 ```
 
@@ -989,7 +989,7 @@ read_idat(
   path,
   recursive = TRUE,
   decompress = TRUE,
-  cache_dir = tempfile("epideconvhub_idat_"),
+  cache_dir = tempfile("epideconv_idat_"),
   extended = TRUE
 )
 ```
@@ -1047,7 +1047,7 @@ deconvolve_houseman_idat(
   probe_select = "IDOL",
   cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
   reference_platform = "IlluminaHumanMethylationEPIC",
-  cache_dir = tempfile("epideconvhub_houseman_idat_"),
+  cache_dir = tempfile("epideconv_houseman_idat_"),
   ...
 )
 ```
@@ -1193,7 +1193,7 @@ benchmark_deconvolution(estimate, truth)
 # Appendix B: complete template with only paths to edit
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 
 # 1. Edit these three paths
 beta_file <- "input/beta_matrix.tsv"
@@ -1301,11 +1301,11 @@ writeLines(
 
 Fixed-parent global quadratic-programming deconvolution (`method = "hmd"`) is
 maintained as the separate optional companion package `EpiDeconvHMD`, exposed
-through compatibility adapters in `EpiDeconvHub`. Two-stage conditional
+through compatibility adapters in `EpiDeconv`. Two-stage conditional
 compartment decomposition remains available natively via
 `hierarchical_deconvolution()`.
 
-## Platform-aware, frozen-policy, and conformal workflows in 0.6.0
+## Platform-aware, frozen-policy, and conformal workflows in 1.2.0
 
 ### Missing probes and fixed-fit invariance
 
@@ -1326,9 +1326,9 @@ returns `sample_summary`, `cii_matrix`, and warning flags (`FIR` and `CII`).
 ### Configuration selection, ensembling, and frozen sample-invariant deployment
 
 ```r
-library(EpiDeconvHub)
+library(EpiDeconv)
 read_example <- function(name) as.matrix(read.delim(
-  system.file("extdata", name, package = "EpiDeconvHub"),
+  system.file("extdata", name, package = "EpiDeconv"),
   row.names = 1, check.names = FALSE
 ))
 ref <- create_reference(read_example("example_reference.tsv"), "example", "synthetic")

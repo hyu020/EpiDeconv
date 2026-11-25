@@ -13,7 +13,15 @@ calibrate_point_intervals_conformal(
   scale_cal = NULL,
   scale_test = NULL,
   clip_unit = TRUE,
-  min_scale = 1e-04
+  min_scale = 1e-04,
+  calibrator = NULL,
+  scale_mode = NULL,
+  cii_cal = NULL,
+  cii_test = NULL,
+  s_oor_cal = NULL,
+  s_oor_test = NULL,
+  p_oor_test = NULL,
+  null_oor_median = NULL
 )
 }
 \arguments{
@@ -35,6 +43,18 @@ calibrate_point_intervals_conformal(
 \item{clip_unit}{Logical; clip finite intervals to \verb{[0, 1]} (default \code{TRUE}).}
 
 \item{min_scale}{Minimum positive scaling divisor floor (default \code{1e-4}).}
+
+\item{calibrator}{Optional pre-frozen calibrator; target truth is unused in this mode.}
+
+\item{scale_mode}{Optional dual CII/OOR or CII-only fit mode.}
+
+\item{cii_cal, cii_test}{Cell-by-sample CII matrices.}
+
+\item{s_oor_cal, s_oor_test}{Per-sample OOR scores.}
+
+\item{p_oor_test}{Calibrated target OOR probabilities.}
+
+\item{null_oor_median}{Pre-frozen null median for dual scaling.}
 }
 \value{
 A \code{MethPointConformalCalibration} list with \code{cell_quantiles},

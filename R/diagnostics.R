@@ -80,6 +80,8 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
   baseline <- sweep(x, 1L, rowMeans(A, na.rm = TRUE), `-`)
   score <- sqrt(colSums(residual^2, na.rm = TRUE) /
                   pmax(colSums(baseline^2, na.rm = TRUE), .Machine$double.eps))
+  fitted_score <- score
+  score <- simplex_oor_score(A, x)
   score[colSums(is.finite(residual)) == 0L] <- NA_real_
   empirical_p <- rep(NA_real_, length(score))
   if (!is.null(calibration)) {
@@ -92,7 +94,7 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
   calibration_status <- if (calibration_n) "calibrated" else "not_calibrated"
   out <- data.frame(sample_id = samples,
                     reconstruction_rmse = sqrt(colMeans(residual^2, na.rm = TRUE)),
-                    oor_score = unname(score), empirical_upper_p = empirical_p,
+                    oor_score = unname(score), fitted_oor_score = unname(fitted_score), empirical_upper_p = empirical_p,
                     calibration_status = calibration_status,
                     calibration_n = calibration_n,
                     stringsAsFactors = FALSE)

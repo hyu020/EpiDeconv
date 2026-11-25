@@ -1,17 +1,17 @@
-idat_dir <- Sys.getenv("EPIDECONVHUB_IDAT_TEST_DIR")
-reference_file <- Sys.getenv("EPIDECONVHUB_IDAT_TEST_REFERENCE")
+idat_dir <- Sys.getenv("EPIDECONV_IDAT_TEST_DIR")
+reference_file <- Sys.getenv("EPIDECONV_IDAT_TEST_REFERENCE")
 if (!nzchar(idat_dir) || !nzchar(reference_file)) {
-  stop("Set EPIDECONVHUB_IDAT_TEST_DIR and EPIDECONVHUB_IDAT_TEST_REFERENCE.")
+  stop("Set EPIDECONV_IDAT_TEST_DIR and EPIDECONV_IDAT_TEST_REFERENCE.")
 }
 
 reference_matrix <- as.matrix(utils::read.delim(
   reference_file, row.names = 1L, check.names = FALSE
 ))
-reference <- EpiDeconvHub::create_reference(
+reference <- EpiDeconv::create_reference(
   reference_matrix, id = "local-idat-integration",
   tissue = "adult blood", platform = "EPICv1"
 )
-result <- EpiDeconvHub::deconvolve_idat(
+result <- EpiDeconv::deconvolve_idat(
   idat_dir, reference, methods = c("pgnnls", "bvls"),
   preprocessing = "noob", min_probes = 50L
 )

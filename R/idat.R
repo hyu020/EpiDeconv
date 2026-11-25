@@ -48,7 +48,7 @@
 #' @return A minfi RGChannelSet with an `idat_manifest` attribute.
 #' @export
 read_idat <- function(path, recursive = TRUE, decompress = TRUE,
-                      cache_dir = tempfile("epideconvhub_idat_"), extended = TRUE) {
+                      cache_dir = tempfile("epideconv_idat_"), extended = TRUE) {
   if (!requireNamespace("minfi", quietly = TRUE)) {
     stop("read_idat() requires the Bioconductor package minfi.", call. = FALSE)
   }
@@ -84,16 +84,23 @@ read_idat <- function(path, recursive = TRUE, decompress = TRUE,
 #' @param rg A minfi RGChannelSet.
 #' @param method `noob`, `funnorm`, or `raw`.
 #' @param detection_cutoff Detection P-value cutoff used for QC.
+#' @param mask_method Detection masking method; strict OOB also applies bead counts.
+#' @param oob_cutoff Strict OOB detection threshold.
+#' @param min_beads Minimum strict-mask bead count.
 #' @param filter_failed Set failed beta values to missing.
 #' @return A list containing standardized input, detection P values, QC, and the processed minfi object.
 #' @export
 preprocess_idat <- function(rg, method = c("noob", "funnorm", "raw"),
-                            detection_cutoff = 0.01, filter_failed = TRUE) {
+                            detection_cutoff = 0.01, filter_failed = TRUE,
+                            mask_method = c("minfi_detP", "oob_strict"),
+                            oob_cutoff = 0.05, min_beads = 3L) {
   if (!requireNamespace("minfi", quietly = TRUE)) {
     stop("preprocess_idat() requires the Bioconductor package minfi.", call. = FALSE)
   }
   method <- match.arg(method)
-  detp <- minfi::detectionP(rg)
+  mask_method <- match.arg(mask_method)
+  strict_mask <- if (mask_method == "oob_strict") compute_oob_strict_mask(rg, oob_cutoff, min_beads) else NULL
+  detp <- if (is.null(strict_mask)) minfi::detectionP(rg) else attr(strict_mask, "detection_p")
   processed <- switch(method,
     noob = minfi::preprocessNoob(rg),
     funnorm = minfi::preprocessFunnorm(rg),
@@ -109,7 +116,10 @@ preprocess_idat <- function(rg, method = c("noob", "funnorm", "raw"),
     stop("Detection P values cannot be aligned to the processed beta matrix.", call. = FALSE)
   }
   detp_aligned <- detp[rownames(beta), colnames(beta), drop = FALSE]
-  if (filter_failed) beta[is.finite(detp_aligned) & detp_aligned > detection_cutoff] <- NA_real_
+  cutoff <- if (mask_method == "oob_strict") oob_cutoff else detection_cutoff
+  mask <- if (is.null(strict_mask)) !is.finite(detp_aligned) | detp_aligned > cutoff else
+    strict_mask[rownames(beta), colnames(beta), drop = FALSE]
+  if (filter_failed) beta[mask] <- NA_real_
   ann <- minfi::annotation(rg)
   platform <- switch(unname(ann[["array"]]),
     IlluminaHumanMethylation450k = "450K",
@@ -119,11 +129,12 @@ preprocess_idat <- function(rg, method = c("noob", "funnorm", "raw"),
   )
   qc <- data.frame(
     sample_id = colnames(detp),
-    failed_detection = colSums(detp > detection_cutoff, na.rm = TRUE),
-    failed_fraction = colMeans(detp > detection_cutoff, na.rm = TRUE),
+    failed_detection = colSums(mask),
+    failed_fraction = colMeans(mask),
     stringsAsFactors = FALSE
   )
-  input <- read_methylation(beta, platform = platform)
+  collapsed_beta <- harmonize_probes(beta, strategy = "best_detection", detection_p = detp_aligned)
+  input <- read_methylation(collapsed_beta, platform = platform, harmonize = FALSE)
   detection_p <- harmonize_probes(detp_aligned, strategy = "min", normalize_ids = TRUE)
   attr(detection_p, "probe_harmonization") <- NULL
   if (!identical(rownames(detection_p), rownames(input$beta)) ||
@@ -133,7 +144,8 @@ preprocess_idat <- function(rg, method = c("noob", "funnorm", "raw"),
   structure(list(
     input = input,
     detection_p = detection_p, detection_p_raw = detp, qc = qc, processed = processed,
-    preprocessing = method, detection_cutoff = detection_cutoff,
+    preprocessing = method, detection_cutoff = cutoff, mask_method = mask_method,
+    mask_raw = mask,
     annotation = ann
   ), class = "MethArrayPreprocess")
 }
@@ -160,7 +172,7 @@ deconvolve_idat <- function(path, reference,
 #' Native FlowSorted/Houseman IDAT workflow
 #'
 #' Runs the IDOL-enabled `estimateCellCounts2()` workflow on an IDAT directory.
-#' Its reference RGChannelSet is not redistributed by EpiDeconvHub. To keep
+#' Its reference RGChannelSet is not redistributed by EpiDeconv. To keep
 #' execution reproducible, pass a locally cached `referenceset`; runtime
 #' ExperimentHub retrieval occurs only when `allow_download = TRUE`.
 #'
@@ -184,7 +196,7 @@ deconvolve_houseman_idat <- function(
     probe_select = "IDOL",
     cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
     reference_platform = "IlluminaHumanMethylationEPIC",
-    cache_dir = tempfile("epideconvhub_houseman_idat_"), ...) {
+    cache_dir = tempfile("epideconv_houseman_idat_"), ...) {
   if (!requireNamespace("FlowSorted.Blood.EPIC", quietly = TRUE)) {
     stop("deconvolve_houseman_idat() requires FlowSorted.Blood.EPIC.",
          call. = FALSE)
@@ -204,8 +216,8 @@ deconvolve_houseman_idat <- function(
   environment(upstream_fun) <- compatibility_env
   reference_arg <- referenceset
   if (inherits(referenceset, c("RGChannelSet", "RGChannelSetExtended", "MethylSet"))) {
-    compatibility_env$epideconvhub_local_reference <- referenceset
-    reference_arg <- "epideconvhub_local_reference"
+    compatibility_env$epideconv_local_reference <- referenceset
+    reference_arg <- "epideconv_local_reference"
   }
   start <- proc.time()[[3L]]
   upstream <- upstream_fun(

@@ -13,7 +13,7 @@ deconvolve_houseman_idat(
   probe_select = "IDOL",
   cell_types = c("CD8T", "CD4T", "NK", "Bcell", "Mono", "Neu"),
   reference_platform = "IlluminaHumanMethylationEPIC",
-  cache_dir = tempfile("epideconvhub_houseman_idat_"),
+  cache_dir = tempfile("epideconv_houseman_idat_"),
   ...
 )
 }
@@ -45,7 +45,7 @@ original upstream result.
 }
 \description{
 Runs the IDOL-enabled \code{estimateCellCounts2()} workflow on an IDAT directory.
-Its reference RGChannelSet is not redistributed by EpiDeconvHub. To keep
+Its reference RGChannelSet is not redistributed by EpiDeconv. To keep
 execution reproducible, pass a locally cached \code{referenceset}; runtime
 ExperimentHub retrieval occurs only when \code{allow_download = TRUE}.
 }

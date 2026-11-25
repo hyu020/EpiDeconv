@@ -8,7 +8,10 @@ preprocess_idat(
   rg,
   method = c("noob", "funnorm", "raw"),
   detection_cutoff = 0.01,
-  filter_failed = TRUE
+  filter_failed = TRUE,
+  mask_method = c("minfi_detP", "oob_strict"),
+  oob_cutoff = 0.05,
+  min_beads = 3L
 )
 }
 \arguments{
@@ -19,6 +22,12 @@ preprocess_idat(
 \item{detection_cutoff}{Detection P-value cutoff used for QC.}
 
 \item{filter_failed}{Set failed beta values to missing.}
+
+\item{mask_method}{Detection masking method; strict OOB also applies bead counts.}
+
+\item{oob_cutoff}{Strict OOB detection threshold.}
+
+\item{min_beads}{Minimum strict-mask bead count.}
 }
 \value{
 A list containing standardized input, detection P values, QC, and the processed minfi object.
