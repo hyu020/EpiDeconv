@@ -107,3 +107,71 @@ test_that("QR EWAS matches ordinary least squares with collinear covariates", {
   expect_equal(unname(z$p_value[1]),unname(ref[4]),tolerance=1e-12)
   expect_setequal(z$dropped_covariates,c('linear','constant'))
 })
+
+test_that("frozen probe-offset calibration cancels cross-platform offsets without clipping or sample coupling", {
+  set.seed(202612)
+  P <- 80L; K <- 4L; N_cal <- 20L; N_test <- 12L
+  A <- matrix(runif(P * K, 0.02, 0.98), P, K,
+              dimnames = list(paste0("cg", seq_len(P)), c("Bcell", "CD4T", "CD8T", "Mono")))
+  ref <- create_reference(A, id = "cross_plat", tissue = "synthetic")
+  delta <- rep(0.0, P); names(delta) <- rownames(A)
+  # Type-II subset with positive/negative cross-platform baseline offsets near [0, 1] boundaries
+  delta[1:25] <- rep(c(0.08, -0.07), length.out = 25L)
+
+  draw_props <- function(n, prefix) {
+    M <- matrix(rexp(K * n), K, n, dimnames = list(colnames(A), paste0(prefix, seq_len(n))))
+    sweep(M, 2L, colSums(M), "/")
+  }
+  P_cal <- draw_props(N_cal, "W1_")
+  P_test <- draw_props(N_test, "W2_")
+
+  # Keep raw observed entries in [0, 1] while carrying probe offsets delta
+  A_safe <- pmin(pmax(A, 0.10), 0.90)
+  ref_safe <- create_reference(A_safe, id = "cross_plat_safe", tissue = "synthetic")
+  B_cal <- sweep(A_safe %*% P_cal, 1L, delta, "+")
+  B_test <- sweep(A_safe %*% P_test, 1L, delta, "+")
+
+  # Calibration probe 1 observed in only 2 samples (< min_obs = 5) -> offset must fallback to 0
+  B_cal[1, 3:N_cal] <- NA_real_
+  # Asymmetric dropout across test arms on offset-carrying probes 2:20
+  B_test[2:18, 1:6] <- NA_real_
+  B_test[20:24, 7:12] <- NA_real_
+
+  r_hat <- fit_probe_offset(B_cal, ref_safe, method = "pca_pgnnls", min_obs = 5L, min_probes = 20L, min_retention = 0.2)
+  expect_identical(names(r_hat), rownames(A_safe))
+  expect_equal(unname(r_hat[1]), 0.0)
+  expect_true(all(attr(r_hat, "n_observed")[2:25] >= 5L))
+
+  # Verify unclipped C++17 adaptive, grouped, ungrouped, and R engines match and beat uncalibrated subspace
+  f_ad <- deconvolve(B_test, ref_safe, method = "pca_pgnnls", probe_offset = r_hat, mask_dispatch = "adaptive", min_probes = 20L, min_retention = 0.2)
+  f_gr <- deconvolve(B_test, ref_safe, method = "pca_pgnnls", probe_offset = r_hat, mask_dispatch = "grouped", min_probes = 20L, min_retention = 0.2)
+  f_ug <- deconvolve(B_test, ref_safe, method = "pca_pgnnls", probe_offset = r_hat, mask_dispatch = "ungrouped", min_probes = 20L, min_retention = 0.2)
+  f_r  <- deconvolve(B_test, ref_safe, method = "pca_pgnnls", probe_offset = r_hat, engine = "R", min_probes = 20L, min_retention = 0.2)
+  f_uncal <- deconvolve(B_test, ref_safe, method = "pca_pgnnls", min_probes = 20L, min_retention = 0.2)
+
+  expect_equal(max(abs(f_ad$estimates - f_gr$estimates)), 0.0)
+  expect_equal(max(abs(f_ad$estimates - f_ug$estimates)), 0.0)
+  expect_equal(f_ad$estimates, f_r$estimates, tolerance = 1e-7)
+
+  arm_diff_uncal <- max(abs(rowMeans(f_uncal$estimates[, 1:6]) - rowMeans(f_uncal$estimates[, 7:12]) -
+                            (rowMeans(P_test[, 1:6]) - rowMeans(P_test[, 7:12]))))
+  arm_diff_cal <- max(abs(rowMeans(f_ad$estimates[, 1:6]) - rowMeans(f_ad$estimates[, 7:12]) -
+                          (rowMeans(P_test[, 1:6]) - rowMeans(P_test[, 7:12]))))
+  expect_lt(arm_diff_cal, arm_diff_uncal * 0.25)
+
+  # Strict single-sample invariance on Wave-2 specimen 1 when deconvolved alone vs in cohort
+  f_single <- deconvolve(B_test[, 1, drop = FALSE], ref_safe, method = "pca_pgnnls", probe_offset = r_hat, min_probes = 20L, min_retention = 0.2)
+  expect_equal(f_single$estimates[, 1], f_ad$estimates[, 1], tolerance = 1e-15)
+
+  # Also verify pgnnls C++17 & R support probe_offset cleanly even when B - r_hat crosses below 0
+  B_boundary <- matrix(0.01, P, 2L, dimnames = list(rownames(A_safe), c("T1", "T2")))
+  B_boundary[2:5, 1] <- NA_real_
+  off_pos <- stats::setNames(rep(0.05, P), rownames(A_safe)) # B - off_pos = -0.04 < 0!
+  p_pca_cpp <- deconvolve(B_boundary, ref_safe, method = "pca_pgnnls", probe_offset = off_pos, min_probes = 20L, min_retention = 0.2)
+  p_pca_r   <- deconvolve(B_boundary, ref_safe, method = "pca_pgnnls", probe_offset = off_pos, engine = "R", min_probes = 20L, min_retention = 0.2)
+  p_pg_cpp  <- deconvolve(B_boundary, ref_safe, method = "pgnnls", probe_offset = off_pos, min_probes = 20L, min_retention = 0.2)
+  p_pg_r    <- deconvolve(B_boundary, ref_safe, method = "pgnnls", probe_offset = off_pos, engine = "R", min_probes = 20L, min_retention = 0.2)
+  expect_equal(p_pca_cpp$estimates, p_pca_r$estimates, tolerance = 1e-7)
+  expect_equal(p_pg_cpp$estimates, p_pg_r$estimates, tolerance = 1e-7)
+  expect_error(deconvolve(B_boundary, ref_safe, method = "pgnnls", probe_offset = c(bad = 0.1), min_probes = 20L), "aligned reference probe")
+})

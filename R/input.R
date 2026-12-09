@@ -30,7 +30,7 @@ read_methylation <- function(x, platform = NULL, metadata = NULL,
     stop("Sample names must be unique.", call. = FALSE)
   }
   if (is.null(platform)) platform <- detect_platform(beta)
-  platform <- match.arg(platform, c("450K", "EPICv1", "EPICv2", "unknown"))
+  platform <- match.arg(platform, c("450K", "EPICv1", "EPICv2", "sequencing", "unknown"))
   harmonization <- list(
     applied = FALSE, input_probes = nrow(beta), normalized_ids = 0L,
     collapsed_probes = 0L, output_probes = nrow(beta)

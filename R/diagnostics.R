@@ -62,13 +62,16 @@ diagnose_deconvolution <- function(result, reference) {
 #' @param reference The `MethReference` used for fitting.
 #' @param calibration Optional numeric OOR scores from compatible in-reference
 #'   samples used to calculate empirical upper-tail probabilities.
+#' @param centroid_ridge Non-negative reference-dispersion stabilizer forwarded
+#'   to [simplex_oor_score()] (default `0.05`).
 #' @return Per-sample reconstruction and OOR diagnostics.
 #' @export
-diagnose_oor <- function(input, result, reference, calibration = NULL) {
+diagnose_oor <- function(input, result, reference, calibration = NULL, centroid_ridge = 0.05) {
   if (!is.null(result$constituent_configs))
     stop("Ensemble diagnostics require constituent reconstructions; use constituent_diagnostics.", call. = FALSE)
   if (!inherits(result, "MethDeconvResult")) stop("result must be a MethDeconvResult.", call. = FALSE)
   if (!inherits(reference, "MethReference")) stop("reference must be a MethReference.", call. = FALSE)
+  raw_in <- input
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
   probes <- Reduce(intersect, list(result$common_probes, rownames(input$beta), rownames(reference$matrix)))
   samples <- intersect(colnames(input$beta), colnames(result$estimates))
@@ -78,10 +81,15 @@ diagnose_oor <- function(input, result, reference, calibration = NULL) {
   p <- result$estimates[colnames(A), samples, drop = FALSE]
   residual <- x - A %*% p
   baseline <- sweep(x, 1L, rowMeans(A, na.rm = TRUE), `-`)
+  ref_disp_full <- mean(colSums(sweep(A, 1L, rowMeans(A, na.rm = TRUE), `-`)^2, na.rm = TRUE))
   score <- sqrt(colSums(residual^2, na.rm = TRUE) /
-                  pmax(colSums(baseline^2, na.rm = TRUE), .Machine$double.eps))
+                  pmax(colSums(baseline^2, na.rm = TRUE) + centroid_ridge * ref_disp_full, .Machine$double.eps))
   fitted_score <- score
-  score <- simplex_oor_score(A, x)
+  w_oor <- if (inherits(raw_in, "MethSeqInput") && !is.null(raw_in$weights) &&
+               !identical(raw_in$weight_mode, "binary")) {
+    raw_in$weights[probes, samples, drop = FALSE]
+  } else NULL
+  score <- simplex_oor_score(A, x, weights = w_oor, centroid_ridge = centroid_ridge)
   score[colSums(is.finite(residual)) == 0L] <- NA_real_
   empirical_p <- rep(NA_real_, length(score))
   if (!is.null(calibration)) {

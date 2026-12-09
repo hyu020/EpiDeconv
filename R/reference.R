@@ -38,9 +38,9 @@ create_reference <- function(matrix, id, tissue, platform = "unknown", metadata 
   if (length(tissue) != 1L || is.na(tissue) || !nzchar(tissue)) {
     stop("tissue must be one non-empty value.", call. = FALSE)
   }
-  allowed_platforms <- c("450K", "EPICv1", "EPICv2", "unknown")
+  allowed_platforms <- c("450K", "EPICv1", "EPICv2", "sequencing", "unknown")
   if (!length(platform) || anyNA(platform) || any(!platform %in% allowed_platforms)) {
-    stop("platform must contain only 450K, EPICv1, EPICv2, or unknown.", call. = FALSE)
+    stop("platform must contain only 450K, EPICv1, EPICv2, sequencing, or unknown.", call. = FALSE)
   }
   if (!is.list(metadata)) stop("metadata must be a list.", call. = FALSE)
   harmonization <- NULL

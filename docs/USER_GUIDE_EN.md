@@ -1,6 +1,6 @@
 # EpiDeconv Step-by-Step User Guide (English)
 
-This guide is for first-time EpiDeconv users. Its goal is not merely to make the functions finish, but to produce an auditable cell-composition analysis that is not silently invalidated by solver behavior. The worked example uses an Illumina 450K cord-blood beta matrix. Adult blood, tumour, and other tissues require a matching reference and tissue setting.
+This guide is for first-time EpiDeconv users. Its goal is not merely to make the functions finish, but to produce an verifiable cell-composition analysis that is not silently invalidated by solver behavior. The worked example uses an Illumina 450K cord-blood beta matrix. Adult blood, tumour, and other tissues require a matching reference and tissue setting.
 
 ## Choose your starting point
 
@@ -81,16 +81,16 @@ To install the versioned release:
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconv",
-  ref = "v1.2.0",
+  ref = "v2.0.0",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-To install the 1.2.0 source tarball:
+To install the 2.0.0 source tarball:
 
 ```r
-install.packages("EpiDeconv_1.2.0.tar.gz",
+install.packages("EpiDeconv_2.0.0.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -204,7 +204,7 @@ pheno <- pheno[colnames(beta), , drop = FALSE]
 
 A final analysis should use a pre-specified cohort rather than samples selected after looking at results.
 
-## Step 3: Audit matrix orientation, samples, and values
+## Step 3: Check matrix orientation, samples, and values
 
 ```r
 stopifnot(is.matrix(beta), is.numeric(beta))
@@ -340,7 +340,7 @@ fits <- deconvolve_many(
 )
 ```
 
-Save the complete objects for audit and reproduction:
+Save the complete objects for verification and reproduction:
 
 ```r
 saveRDS(fits, "all_deconvolution_results.rds")
@@ -520,7 +520,7 @@ Open the HTML and confirm that the method, samples, fractions, residuals, OOR di
 
 ## Step 15: Start from IDAT files
 
-Each sample must have a matched Red/Grn IDAT pair. Run the stages separately first so detection P values and preprocessing QC remain auditable:
+Each sample must have a matched Red/Grn IDAT pair. Run the stages separately first so detection P values and preprocessing QC remain verifiable:
 
 ```r
 rg <- read_idat("path/to/idat_directory")
@@ -579,7 +579,7 @@ Without matched CBC, FACS, sorted-cell measurements, known-mixture fractions, or
 | Too few common probes | Check platform, probe-ID format, and reference source; do not blindly lower thresholds |
 | pGNNLS returns values but is not converged | Inspect `projected_gradient` and reference conditioning; investigate collinearity before increasing iterations |
 | OLS/ridge returns negative fractions | Retain the raw fit as sensitivity analysis; prefer a non-negative constrained primary method |
-| EpiDISH fractions do not sum to one | Confirm version 0.2.1 or later and `sum_to_one = TRUE`; audit `raw_estimates` and `backend_constraint` |
+| EpiDISH fractions do not sum to one | Confirm version 0.2.1 or later and `sum_to_one = TRUE`; inspect `raw_estimates` and `backend_constraint` |
 | `houseman_cp` and `epidish_cp` are identical | This is the expected alias; do not count them as two algorithms |
 | OOR P values are `NA` | Check `calibration_status`; supply a compatible independent calibration distribution or report raw scores only |
 | CBS bootstrap is very slow | Keep `reuse_cbs_nu = TRUE`, use progress/ETA, and time 20 replicates first |
@@ -731,7 +731,7 @@ model <- load_frozen_recommender()
 `type = "configuration"` (default) loads the platform-stratified `(reference, solver)`
 model rebuilt from `extdata/configuration_development_metrics.tsv`;
 `type = "method"` returns its solver-level projection. Both use development
-cohorts only. See the 1.2.0 workflow below for configuration and frozen-policy use.
+cohorts only. See the 2.0.0 workflow below for configuration and frozen-policy use.
 
 ### `calibrate_recommender()`
 
@@ -1211,7 +1211,7 @@ reference_matrix <- as.matrix(utils::read.delim(
 storage.mode(beta) <- "double"
 storage.mode(reference_matrix) <- "double"
 
-# 3. Basic audit
+# 3. Basic input check
 stopifnot(nrow(beta) > ncol(beta))
 stopifnot(all(is.finite(beta) | is.na(beta)))
 stopifnot(min(beta, na.rm = TRUE) >= 0, max(beta, na.rm = TRUE) <= 1)
@@ -1305,7 +1305,7 @@ through compatibility adapters in `EpiDeconv`. Two-stage conditional
 compartment decomposition remains available natively via
 `hierarchical_deconvolution()`.
 
-## Platform-aware, frozen-policy, and conformal workflows in 1.2.0
+## Platform-aware, frozen-policy, and conformal workflows in 2.0.0
 
 ### Missing probes and fixed-fit invariance
 

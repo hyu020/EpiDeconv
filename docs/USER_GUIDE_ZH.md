@@ -81,16 +81,16 @@ EpiDeconv 接受：
 install.packages("remotes")
 remotes::install_github(
   "hyu020/EpiDeconv",
-  ref = "v1.2.0",
+  ref = "v2.0.0",
   dependencies = c("Depends", "Imports"),
   build_vignettes = FALSE
 )
 ```
 
-如果使用 1.2.0 源码包：
+如果使用 2.0.0 源码包：
 
 ```r
-install.packages("EpiDeconv_1.2.0.tar.gz",
+install.packages("EpiDeconv_2.0.0.tar.gz",
                  repos = NULL, type = "source")
 ```
 
@@ -730,7 +730,7 @@ model <- load_frozen_recommender()
 
 `type = "configuration"`（默认）加载由 `extdata/configuration_development_metrics.tsv`
 确定性重建的平台分层参考×求解器模型；`type = "method"` 返回其求解器层级投影。两者均只使用
-开发队列数据；联合配置与冻结策略部署见下文 1.2.0 示例。
+开发队列数据；联合配置与冻结策略部署见下文 2.0.0 示例。
 
 ### `calibrate_recommender()`
 
@@ -1301,7 +1301,7 @@ writeLines(
 提供，主包保留兼容委托适配器；两阶段条件组分分解则直接由主包原生函数
 `hierarchical_deconvolution()` 提供。
 
-## 1.2.0 平台匹配、冻结策略部署与保形校准完整指南
+## 2.0.0 平台匹配、冻结策略部署与保形校准完整指南
 
 ### 缺失探针与观测子空间不变性
 

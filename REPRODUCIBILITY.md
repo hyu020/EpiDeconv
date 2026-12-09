@@ -12,7 +12,7 @@ install.packages(c("Rcpp", "RcppArmadillo", "testthat", "knitr", "rmarkdown"))
 
 ```sh
 R CMD build EpiDeconv
-R CMD check --no-manual EpiDeconv_1.2.0.tar.gz
+R CMD check --no-manual EpiDeconv_2.0.0.tar.gz
 ```
 
 Optional third-party backends and companion packages are declared in `Suggests`;
@@ -54,7 +54,7 @@ renv::restore(lockfile = "renv.lock")
 ```
 
 Third-party reference matrices retain their original provider licences. For
-reproducible empirical analyses, record the package version (`1.2.0`), reference
+reproducible empirical analyses, record the package version (`2.0.0`), reference
 identifier and checksum, preprocessing method, detection-P threshold, frozen
 policy object (`MethFrozenPolicy`), and random seed.
 
@@ -73,4 +73,4 @@ The unit-test suite verifies:
   `cetygo_rmse`, `one_minus_partial_r2`, `one_minus_r2`), participant-clustered
   conformal intervals (`calibrate_point_intervals_conformal()` and
   `calibrate_intervals_conformal()`), biophysical ploidy conversion
-  (`adjust_purity_for_ploidy()`), and sample-aligned EWAS stability metrics.
+  (`adjust_purity_for_ploidy()` and `adjust_tme_for_ploidy()`), and sample-aligned EWAS stability metrics.

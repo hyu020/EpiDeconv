@@ -1,18 +1,23 @@
 Package: EpiDeconv
 Type: Package
-Title: Unified Deconvolution for Illumina DNA Methylation Microarrays
-Version: 1.2.0
+Title: Unified Observed-Subspace Deconvolution for Incomplete DNA Methylomes
+Version: 2.0.0
 Authors@R: c(
+    person("Ziming", "Li", role = "aut"),
+    person("Sirong", "Peng", role = "aut"),
+    person("Fuheng", "Liu", role = "aut"),
     person("Huichuan", "Yu", role = c("aut", "cre"),
            email = "yuhch5@mail.sysu.edu.cn")
   )
 Description: Provides a compatibility-aware, sample-invariant framework for
-    cell-type deconvolution of Illumina 450K, EPIC v1, and EPIC v2 DNA
-    methylation microarrays. Standardizes input and reference objects, provides
-    compiled observed-probe subspace optimization, subspace Fisher information
-    and out-of-reference mismatch diagnostics, platform-matched configuration
-    selection and admissible ensembling, frozen deployment policies,
-    participant-clustered conformal intervals, tumour ploidy stoichiometry, and
+    cell-type deconvolution across Illumina 450K, EPIC v1, and EPIC v2 DNA
+    methylation microarrays as well as sparse bisulfite and enzymatic sequencing
+    methylomes. Standardizes microarray and read-count inputs, provides compiled
+    precision-weighted observed-subspace optimization, generalized subspace Fisher
+    information and out-of-reference mismatch diagnostics, orthogonal
+    cross-platform probe-offset calibration, platform-matched configuration
+    selection and admissible ensembling, participant-clustered conformal
+    intervals, tumour ploidy stoichiometry with WES-free sensitivity bounds, and
     reproducible EWAS stability benchmarks. Optional adapters expose established
     third-party methods and companion extensions without redistributing
     restricted software or reference data.
@@ -23,7 +28,7 @@ Imports: Rcpp, stats
 LinkingTo: Rcpp, RcppArmadillo
 Suggests: AnnotationHub, bvls, EpiDeconvHMD, EpiDISH, EpiSCORE, ExperimentHub,
     FlowSorted.Blood.450k, FlowSorted.Blood.EPIC, glmnet, HiBED, HiTIMED,
-    ggplot2, patchwork, knitr, methylCC, MethylResolver, minfi, rmarkdown, SummarizedExperiment,
+    ggplot2, knitr, methylCC, MethylResolver, minfi, rmarkdown, SummarizedExperiment,
     TCA, testthat (>= 3.0.0)
 Config/testthat/edition: 3
 VignetteBuilder: knitr

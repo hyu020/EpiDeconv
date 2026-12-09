@@ -103,3 +103,109 @@ impute_batch_knn_matrix <- function(B, k = 5L) {
   }
   out
 }
+
+#' Fit frozen per-probe cross-platform residual offsets on a calibration cohort
+#'
+#' Estimates baseline cell proportions on a reference or Wave-1 calibration
+#' cohort and freezes the empirical per-probe residual across observed entries,
+#' setting the offset to zero when fewer than `min_obs` calibration specimens
+#' observe a probe. Passing the frozen vector to [deconvolve()] via
+#' `probe_offset` forms unclipped residual-adjusted profiles on each disjoint
+#' test specimen's observed subspace without cross-sample coupling.
+#'
+#' @param input Calibration `MethArrayInput` or beta matrix in `[0, 1]`.
+#' @param reference `MethReference` object.
+#' @param method Baseline subspace solver (default `"pca_pgnnls"`).
+#' @param min_obs Minimum observed calibration samples required to estimate a
+#'   nonzero probe residual (default `5L`).
+#' @param min_probes Minimum common probes passed to [deconvolve()].
+#' @param min_retention Minimum probe retention passed to [deconvolve()].
+#' @param orthogonal Logical (default `TRUE`). When `TRUE`, projects the
+#'   observed per-probe residuals onto the orthogonal complement of the
+#'   reference column space across well-observed calibration probes
+#'   (\eqn{\hat{r}^{\perp}_E = (I - P_{A_E})\hat{r}_E}), guaranteeing exact
+#'   orthogonality (\eqn{A^\top \hat{r}^{\perp} = 0}) and zero full-probe
+#'   cell-proportion mean shift while preserving exact mask-bias cancellation.
+#' @param ... Additional solver arguments passed to [deconvolve()].
+#' @return A named numeric vector of frozen per-probe offsets covering
+#'   `rownames(reference$matrix)`, with `n_observed` and `orthogonal` stored as
+#'   attributes.
+#' @examples
+#' set.seed(1)
+#' A <- matrix(runif(90, 0.1, 0.9), nrow = 30, ncol = 3,
+#'             dimnames = list(paste0("cg", 1:30), c("B", "CD4", "Mono")))
+#' ref <- create_reference(A, id = "toy_ref", tissue = "synthetic")
+#' P_cal <- matrix(runif(24), nrow = 3, ncol = 8,
+#'                 dimnames = list(colnames(A), paste0("C", 1:8)))
+#' P_cal <- sweep(P_cal, 2, colSums(P_cal), "/")
+#' B_cal <- pmin(pmax(A %*% P_cal + 0.03, 0), 1)
+#' r_hat <- fit_probe_offset(B_cal, ref, method = "pgnnls", min_probes = 10L)
+#' head(r_hat)
+#' @export
+fit_probe_offset <- function(input, reference, method = "pca_pgnnls",
+                             min_obs = 5L, min_probes = 50L,
+                             min_retention = 0.5, orthogonal = TRUE, ...) {
+  if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
+  if (!inherits(reference, "MethReference")) {
+    stop("reference must be a MethReference object.", call. = FALSE)
+  }
+  if (length(min_obs) != 1L || !is.finite(min_obs) || min_obs < 1 || min_obs != as.integer(min_obs)) {
+    stop("min_obs must be a positive integer.", call. = FALSE)
+  }
+  if (!is.logical(orthogonal) || length(orthogonal) != 1L || is.na(orthogonal)) {
+    stop("orthogonal must be TRUE or FALSE.", call. = FALSE)
+  }
+  min_obs <- as.integer(min_obs)
+  fit_cal <- deconvolve(input, reference, method = method,
+                        min_probes = min_probes, min_retention = min_retention, ...)
+  usable <- colSums(is.finite(fit_cal$estimates)) == nrow(fit_cal$estimates)
+  if (!any(usable)) {
+    stop("No converged calibration samples were available to estimate probe offsets.", call. = FALSE)
+  }
+  ref_probes <- rownames(reference$matrix)
+  offsets <- stats::setNames(numeric(length(ref_probes)), ref_probes)
+  n_obs_vec <- stats::setNames(integer(length(ref_probes)), ref_probes)
+  common <- fit_cal$common_probes
+  B_cal <- input$beta[common, usable, drop = FALSE]
+  A_cal <- reference$matrix[common, , drop = FALSE]
+  pred_cal <- A_cal %*% fit_cal$estimates[, usable, drop = FALSE]
+  resid_cal <- B_cal - pred_cal
+  obs_cnt <- rowSums(is.finite(resid_cal))
+  rm_cal <- rowMeans(resid_cal, na.rm = TRUE)
+  elig_e <- is.finite(rm_cal) & (obs_cnt >= min_obs)
+  rm_cal[!elig_e] <- 0.0
+  if (isTRUE(orthogonal) && sum(elig_e) > ncol(A_cal)) {
+    A_e <- A_cal[elig_e, , drop = FALSE]
+    qr_ae <- qr(A_e)
+    if (qr_ae$rank > 0L) {
+      Q_e <- qr.Q(qr_ae)[, seq_len(qr_ae$rank), drop = FALSE]
+      r_e <- rm_cal[elig_e]
+      rm_cal[elig_e] <- as.numeric(r_e - Q_e %*% crossprod(Q_e, r_e))
+    }
+  }
+  offsets[common] <- rm_cal
+  n_obs_vec[common] <- as.integer(obs_cnt)
+  attr(offsets, "n_observed") <- n_obs_vec
+  attr(offsets, "n_calibration_samples") <- sum(usable)
+  attr(offsets, "reference_id") <- reference$id
+  attr(offsets, "method") <- method
+  attr(offsets, "orthogonal") <- isTRUE(orthogonal)
+  offsets
+}
+
+.validate_probe_offset <- function(probe_offset, probes) {
+  if (is.null(probe_offset)) return(NULL)
+  if (!is.numeric(probe_offset) || is.null(names(probe_offset)) ||
+      anyNA(names(probe_offset)) || any(names(probe_offset) == "") ||
+      anyDuplicated(names(probe_offset))) {
+    stop("probe_offset must be a uniquely named numeric vector.", call. = FALSE)
+  }
+  if (!all(probes %in% names(probe_offset))) {
+    stop("probe_offset must contain every aligned reference probe.", call. = FALSE)
+  }
+  off <- as.numeric(probe_offset[probes])
+  if (any(!is.finite(off))) {
+    stop("probe_offset values on aligned probes must be finite.", call. = FALSE)
+  }
+  stats::setNames(off, probes)
+}

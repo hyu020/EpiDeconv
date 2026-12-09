@@ -32,12 +32,19 @@
 #' Information Retention (`tir`), subspace condition numbers, and Cell-Specific
 #' Identifiability Inflation (`cii_matrix`) for each sample's observed probe set.
 #'
-#' @param input A `MethArrayInput` or beta matrix.
+#' @param input A `MethArrayInput`, `MethSeqInput`, or beta matrix.
 #' @param reference A `MethReference` object.
 #' @param cii_warn_threshold Threshold on `max_cii` (default `4.0`, corresponding
 #'   to 2x asymptotic linear-model standard-error inflation) triggering a sample warning flag.
+#' @param weights Optional feature-by-sample non-negative observation precision
+#'   weight matrix. Automatically extracted when `input` is a non-binary
+#'   `MethSeqInput` object; `NULL` runs the exact binary bitmask path.
+#' @param ref_weight Optional positive scalar nominal reference precision weight
+#'   used to normalize \eqn{\mathrm{CII}_{jc}^{(w)}} (defaults to `input$ref_weight`
+#'   when available, or `1.0`).
 #' @return A `MethMissingnessDiagnostics` list containing `sample_summary` (`data.frame`),
-#'   `cii_matrix` (cell-by-sample matrix), and `warnings` (character vector).
+#'   `cii_matrix` (cell-by-sample matrix), `cii_shape_matrix` (depth-normalized
+#'   shape-only CII matrix), and `warnings` (character vector).
 #' @examples
 #' A <- matrix(runif(180), nrow = 60, ncol = 3,
 #'             dimnames = list(paste0("cg", seq_len(60)), c("A", "B", "C")))
@@ -46,7 +53,9 @@
 #' beta[1:10, 2] <- NA_real_
 #' diagnose_missingness(beta, ref)$sample_summary
 #' @export
-diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
+diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0,
+                                 weights = NULL, ref_weight = NULL) {
+  raw_input <- input
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
   if (!inherits(reference, "MethReference")) {
     stop("reference must be a MethReference object.", call. = FALSE)
@@ -54,6 +63,16 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
   if (!is.finite(cii_warn_threshold) || cii_warn_threshold < 1) {
     stop("cii_warn_threshold must be a finite number >= 1.", call. = FALSE)
   }
+  use_weighted <- FALSE
+  if (!is.null(weights)) {
+    use_weighted <- TRUE
+  } else if (inherits(raw_input, "MethSeqInput") && !is.null(raw_input$weights) &&
+             !identical(raw_input$weight_mode, "binary")) {
+    weights <- raw_input$weights
+    if (is.null(ref_weight)) ref_weight <- raw_input$ref_weight
+    use_weighted <- TRUE
+  }
+
   common <- intersect(rownames(reference$matrix), rownames(input$beta))
   A <- reference$matrix
   keep <- rowSums(is.finite(A)) == ncol(A)
@@ -67,15 +86,63 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
     stop("At least 2 complete common probes and 2 cell types are required.", call. = FALSE)
   }
 
-  if (exists("cpp_subspace_identifiability", mode = "function")) {
-    sub_diag <- cpp_subspace_identifiability(A, B, ridge = 1e-10)
+  if (use_weighted) {
+    W_in <- as.matrix(weights)
+    storage.mode(W_in) <- "double"
+    if (is.null(rownames(W_in)) && nrow(W_in) == nrow(input$beta)) {
+      rownames(W_in) <- rownames(input$beta)
+    }
+    if (is.null(colnames(W_in)) && ncol(W_in) == ncol(input$beta)) {
+      colnames(W_in) <- colnames(input$beta)
+    }
+    if (is.null(rownames(W_in)) || is.null(colnames(W_in)) ||
+        !all(colnames(B) %in% colnames(W_in))) {
+      stop("weights must be a feature-by-sample matrix covering all input sample columns.",
+           call. = FALSE)
+    }
+    if (any(is.infinite(W_in)) || any(W_in[!is.na(W_in)] < 0)) {
+      stop("Observation weights must be finite and non-negative.", call. = FALSE)
+    }
+    W_aligned <- matrix(0.0, nrow(A), ncol(B), dimnames = dimnames(B))
+    w_common <- intersect(common, rownames(W_in))
+    W_aligned[w_common, ] <- W_in[w_common, colnames(B), drop = FALSE]
+    if (any(is.finite(B) & is.na(W_aligned))) {
+      stop("Observation weights must not be NA on finite beta observations.", call. = FALSE)
+    }
+    W_aligned[is.na(W_aligned)] <- 0.0
+    B[W_aligned <= 0] <- NA_real_
+    w_ref_use <- if (is.null(ref_weight)) 1.0 else as.numeric(ref_weight)
+    if (length(w_ref_use) != 1L || !is.finite(w_ref_use) || w_ref_use <= 0) {
+      stop("ref_weight must be a positive finite scalar.", call. = FALSE)
+    }
+    if (exists("cpp_weighted_subspace_identifiability", mode = "function")) {
+      sub_diag <- cpp_weighted_subspace_identifiability(A, B, W_aligned,
+                                                        ref_weight = w_ref_use,
+                                                        ridge = 1e-10)
+    } else {
+      sub_diag <- .r_weighted_subspace_identifiability_fallback(A, B, W_aligned,
+                                                                ref_weight = w_ref_use,
+                                                                ridge = 1e-10)
+    }
   } else {
-    sub_diag <- .r_subspace_identifiability_fallback(A, B, ridge = 1e-10)
+    if (exists("cpp_subspace_identifiability", mode = "function")) {
+      sub_diag <- cpp_subspace_identifiability(A, B, ridge = 1e-10)
+    } else {
+      sub_diag <- .r_subspace_identifiability_fallback(A, B, ridge = 1e-10)
+    }
   }
 
   cii_mat <- sub_diag$cii_matrix
   dimnames(cii_mat) <- list(colnames(A), colnames(B))
+  cii_shape_mat <- if (!is.null(sub_diag$cii_shape_matrix)) sub_diag$cii_shape_matrix else cii_mat
+  dimnames(cii_shape_mat) <- list(colnames(A), colnames(B))
   obs_n <- colSums(is.finite(B))
+  p_eff_vec <- if (!is.null(sub_diag$p_eff)) as.numeric(sub_diag$p_eff) else as.numeric(obs_n)
+  max_cii_shape_vec <- if (!is.null(sub_diag$max_cii_shape)) {
+    as.numeric(sub_diag$max_cii_shape)
+  } else {
+    as.numeric(sub_diag$max_cii)
+  }
   ret_vec <- obs_n / nrow(reference$matrix)
   worst_cell <- apply(cii_mat, 2L, function(v) {
     if (all(is.na(v))) NA_character_ else colnames(A)[[which.max(v)]]
@@ -85,12 +152,14 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
   sample_summary <- data.frame(
     sample_id = colnames(B),
     observed_probes = as.integer(obs_n),
+    effective_probes = p_eff_vec,
     missing_aligned_probes = as.integer(nrow(A) - obs_n),
     sample_probe_retention = as.numeric(ret_vec),
     fir = as.numeric(sub_diag$fir),
     tir = as.numeric(sub_diag$tir),
     subspace_condition_number = as.numeric(sub_diag$subspace_condition_number),
     max_cii = as.numeric(sub_diag$max_cii),
+    max_cii_shape = max_cii_shape_vec,
     max_se_inflation = sqrt(as.numeric(sub_diag$max_cii)),
     most_affected_cell = worst_cell,
     cii_flagged = flagged,
@@ -108,10 +177,65 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
   structure(list(
     sample_summary = sample_summary,
     cii_matrix = cii_mat,
+    cii_shape_matrix = cii_shape_mat,
+    weighted = use_weighted,
+    ref_weight = if (use_weighted) w_ref_use else 1.0,
     unique_mask_groups = sub_diag$unique_mask_groups,
     cii_warn_threshold = cii_warn_threshold,
     warnings = warns
   ), class = "MethMissingnessDiagnostics")
+}
+
+.r_weighted_subspace_identifiability_fallback <- function(A, B, W, ref_weight = 1.0, ridge = 1e-10) {
+  k <- ncol(A)
+  n <- ncol(B)
+  Ac <- scale(A, center = TRUE, scale = FALSE)
+  sig_full <- crossprod(Ac) + diag(ridge, k)
+  ld_full <- as.numeric(determinant(sig_full, logarithm = TRUE)$modulus)
+  tr_full <- max(sum(diag(sig_full)), 1e-15)
+  inv_full_diag <- pmax(diag(solve(sig_full)), 1e-15)
+
+  fir <- tir <- cond_num <- max_cii <- max_cii_sh <- rep(NA_real_, n)
+  p_eff <- numeric(n)
+  cii_mat <- cii_sh_mat <- matrix(NA_real_, nrow = k, ncol = n)
+
+  for (j in seq_len(n)) {
+    ok <- is.finite(B[, j]) & is.finite(W[, j]) & (W[, j] > 0)
+    if (!any(ok)) next
+    wj <- W[ok, j]
+    sw <- sum(wj)
+    sw2 <- sum(wj^2)
+    if (sw2 > 0) p_eff[[j]] <- (sw^2) / sw2
+    if (sum(ok) < k || sw <= 0) next
+    As <- A[ok, , drop = FALSE]
+    mu_w <- as.numeric(crossprod(wj, As)) / sw
+    Asc_w <- sweep(As, 2L, mu_w, "-")
+    Asc_nom <- Asc_w * sqrt(wj / ref_weight)
+    sig_w <- crossprod(Asc_nom) + diag(ridge, k)
+    ld_s <- as.numeric(determinant(sig_w, logarithm = TRUE)$modulus)
+    fir[[j]] <- max(0, exp((ld_s - ld_full) / k))
+    tir[[j]] <- max(0, sum(diag(sig_w)) / tr_full)
+    sv <- svd(Asc_nom, nu = 0L, nv = 0L)$d
+    cond_num[[j]] <- if (length(sv) && min(sv) > 1e-15) max(sv) / min(sv) else Inf
+    inv_w_diag <- pmax(diag(solve(sig_w)), 0)
+    cii_v <- pmin(pmax(inv_w_diag / inv_full_diag, 1e-6), 1e12)
+    cii_v[abs(cii_v - 1) < 1e-12] <- 1
+    cii_mat[, j] <- cii_v
+    max_cii[[j]] <- max(cii_v)
+
+    Asc_sh <- Asc_w * sqrt(wj * (sum(ok) / sw))
+    sig_sh <- crossprod(Asc_sh) + diag(ridge, k)
+    inv_sh_diag <- pmax(diag(solve(sig_sh)), 0)
+    cii_sh <- pmin(pmax(inv_sh_diag / inv_full_diag, 1), 1e12)
+    cii_sh_mat[, j] <- cii_sh
+    max_cii_sh[[j]] <- max(cii_sh)
+  }
+  list(
+    fir = fir, tir = tir, subspace_condition_number = cond_num,
+    max_cii = max_cii, cii_matrix = cii_mat,
+    max_cii_shape = max_cii_sh, cii_shape_matrix = cii_sh_mat,
+    p_eff = p_eff, unique_mask_groups = n
+  )
 }
 
 .r_subspace_identifiability_fallback <- function(A, B, ridge = 1e-10) {
@@ -163,6 +287,7 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
     sum_to_one = TRUE,
     coefficient_policy = c("auto", "raw", "truncate", "simplex"),
     na_action = c("sample_subspace", "cohort_complete", "fail"),
+    probe_offset = NULL,
     ...) {
   if (!requireNamespace("EpiDISH", quietly = TRUE)) {
     stop("Method '", method_id, "' requires Bioconductor package EpiDISH.", call. = FALSE)
@@ -184,6 +309,10 @@ diagnose_missingness <- function(input, reference, cii_warn_threshold = 4.0) {
   B <- B[keep, , drop = FALSE]
   if (nrow(A) < min_probes) {
     stop("Too few complete reference probes after filtering.", call. = FALSE)
+  }
+  off_vec <- .validate_probe_offset(probe_offset, rownames(A))
+  if (!is.null(off_vec)) {
+    B <- sweep(B, 1L, off_vec, "-")
   }
 
   if (any(!is.finite(B))) {

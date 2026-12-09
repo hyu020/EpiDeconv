@@ -1,12 +1,18 @@
 cff-version: 1.2.0
-message: "If you use EpiDeconv, please cite this software release and the relevant methods."
-title: "EpiDeconv: compatibility-aware deconvolution for Illumina DNA methylation microarrays"
+message: "If you use EpiDeconv, please cite this software release and the accompanying manuscript."
+title: "EpiDeconv rescues cellular deconvolution and disease discovery across incomplete clinical DNA methylomes"
 type: software
 authors:
+  - family-names: "Li"
+    given-names: "Ziming"
+  - family-names: "Peng"
+    given-names: "Sirong"
+  - family-names: "Liu"
+    given-names: "Fuheng"
   - family-names: "Yu"
     given-names: "Huichuan"
     email: "yuhch5@mail.sysu.edu.cn"
-version: "1.2.0"
+version: "2.0.0"
 license: GPL-3.0-only
 repository-code: "https://github.com/hyu020/EpiDeconv"
-date-released: "2026-11-25"
+date-released: "2026-12-09"

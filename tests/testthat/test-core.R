@@ -369,7 +369,7 @@ test_that("pgnnls convergence uses a projected-gradient stationarity test", {
   expect_lt(fit_cpp$convergence$S1$projected_gradient, 2e-7)
 })
 
-test_that("unconstrained coefficients are auditable and optional projection is explicit", {
+test_that("unconstrained coefficients are verifiable and optional projection is explicit", {
   set.seed(412)
   A <- matrix(runif(240, min = .3, max = .7), nrow = 80, ncol = 3,
               dimnames = list(paste0("cg", seq_len(80)), c("A", "B", "C")))

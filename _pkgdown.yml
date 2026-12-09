@@ -5,11 +5,15 @@ reference:
     contents:
       - read_methylation
       - as_beta_matrix
+      - as_meth_seq_input
+      - compute_precision_weights
+      - read_wgbstools_beta
       - normalize_probe_ids
       - detect_platform
       - harmonize_probes
       - read_idat
       - preprocess_idat
+      - compute_oob_strict_mask
       - deconvolve_idat
       - create_reference
       - check_compatibility
@@ -17,6 +21,7 @@ reference:
     contents:
       - deconvolve
       - deconvolve_many
+      - cpp_pca_pgnnls_subspace_batch
       - project_simplex
       - hierarchical_deconvolution
       - deconvolve_houseman_idat
@@ -47,15 +52,24 @@ reference:
       - ensemble_admissible_configurations
       - calibrate_intervals_conformal
       - calibrate_point_intervals_conformal
+      - fit_probe_offset
+      - fit_dual_conformal_calibrator
+      - predict_dual_conformal_intervals
       - adjust_purity_for_ploidy
+      - adjust_tme_for_ploidy
+      - ploidy_sensitivity_bounds
+      - fast_qr_ewas
       - evaluate_ewas_missingness_stability
   - title: Diagnostics, simulation and reporting
     contents:
       - diagnose_deconvolution
       - diagnose_oor
       - diagnose_missingness
+      - simplex_oor_score
       - diagnose_oor_comparators
+      - perturb_beta_for_oor
       - impute_single_sample_reference_knn
+      - impute_batch_knn_matrix
       - bootstrap_deconvolution
       - simulate_mixtures
       - benchmark_deconvolution

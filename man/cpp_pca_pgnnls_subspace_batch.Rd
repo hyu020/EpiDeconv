@@ -2,7 +2,7 @@
 % Please edit documentation in R/pca_kernel_documentation.R
 \name{cpp_pca_pgnnls_subspace_batch}
 \alias{cpp_pca_pgnnls_subspace_batch}
-\title{Compiled bitmask-grouped reference PCA and projected-gradient solver}
+\title{Compiled adaptive and bitmask-grouped reference PCA and projected-gradient solver}
 \arguments{
 \item{A}{Finite probe-by-cell reference matrix.}
 
@@ -21,11 +21,14 @@
 \item{max_iter}{Maximum optimization iterations.}
 
 \item{max_components}{Maximum PCA components, or zero for automatic.}
+
+\item{adaptive_dispatch}{Automatically switch between equivalence-class grouping
+(\verb{|G| <= 0.5 N}) and direct sample-wise subspace solves (\verb{|G| > 0.5 N}).}
 }
 \value{
 A list containing sample-by-cell estimates and per-sample convergence,
 residual, retained-rank and observed-probe diagnostics.
 }
 \description{
-Compiled bitmask-grouped reference PCA and projected-gradient solver
+Compiled adaptive and bitmask-grouped reference PCA and projected-gradient solver
 }

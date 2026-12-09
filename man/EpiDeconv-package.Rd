@@ -4,9 +4,9 @@
 \name{EpiDeconv-package}
 \alias{EpiDeconv}
 \alias{EpiDeconv-package}
-\title{EpiDeconv: Unified Deconvolution for Illumina DNA Methylation Microarrays}
+\title{EpiDeconv: Unified Observed-Subspace Deconvolution for Incomplete DNA Methylomes}
 \description{
-Provides a compatibility-aware, sample-invariant framework for cell-type deconvolution of Illumina 450K, EPIC v1, and EPIC v2 DNA methylation microarrays. Standardizes input and reference objects, provides compiled observed-probe subspace optimization, subspace Fisher information and out-of-reference mismatch diagnostics, platform-matched configuration selection and admissible ensembling, frozen deployment policies, participant-clustered conformal intervals, tumour ploidy stoichiometry, and reproducible EWAS stability benchmarks. Optional adapters expose established third-party methods and companion extensions without redistributing restricted software or reference data.
+Provides a compatibility-aware, sample-invariant framework for cell-type deconvolution across Illumina 450K, EPIC v1, and EPIC v2 DNA methylation microarrays as well as sparse bisulfite and enzymatic sequencing methylomes. Standardizes microarray and read-count inputs, provides compiled precision-weighted observed-subspace optimization, generalized subspace Fisher information and out-of-reference mismatch diagnostics, orthogonal cross-platform probe-offset calibration, platform-matched configuration selection and admissible ensembling, participant-clustered conformal intervals, tumour ploidy stoichiometry with WES-free sensitivity bounds, and reproducible EWAS stability benchmarks. Optional adapters expose established third-party methods and companion extensions without redistributing restricted software or reference data.
 }
 \seealso{
 Useful links:
@@ -22,6 +22,9 @@ Useful links:
 Authors:
 \itemize{
   \item Huichuan Yu \email{yuhch5@mail.sysu.edu.cn}
+  \item Ziming Li
+  \item Sirong Peng
+  \item Fuheng Liu
 }
 
 }

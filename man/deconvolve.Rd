@@ -16,6 +16,8 @@ deconvolve(
   engine = c("auto", "R", "cpp"),
   coefficient_policy = c("auto", "raw", "truncate", "simplex"),
   na_action = c("sample_subspace", "cohort_complete", "fail"),
+  probe_offset = NULL,
+  weights = NULL,
   ...
 )
 }
@@ -44,8 +46,17 @@ while retaining unmodified values in \code{raw_estimates}.}
 use the cohort-complete intersection, or fail explicitly. Applies to the ten
 common-input solvers; specialised adapters retain their upstream input contracts.}
 
+\item{probe_offset}{Optional named numeric vector of frozen per-probe
+cross-platform residual offsets from \code{\link[=fit_probe_offset]{fit_probe_offset()}}. Subtracted
+without \verb{[0, 1]} clipping on each specimen's observed probe subspace.}
+
+\item{weights}{Optional feature-by-sample non-negative observation precision
+weight matrix. Automatically extracted when \code{input} is a non-binary
+\code{MethSeqInput} object; \code{NULL} executes the exact binary bitmask path.}
+
 \item{...}{Solver arguments, including \code{variance_explained} (default \code{0.99})
-and \code{max_components} for \code{pca_pgnnls}, or \code{group_masks} for \code{pgnnls}.}
+and \code{max_components} for \code{pca_pgnnls}, \code{mask_dispatch} (\code{"adaptive"},
+\code{"grouped"}, or \code{"ungrouped"}), or \code{group_masks} for \code{pgnnls}/\code{pca_pgnnls}.}
 }
 \value{
 A \code{MethDeconvResult} (or \code{MethLatentCompositionResult} for \code{refactor}).

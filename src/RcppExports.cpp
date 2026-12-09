@@ -12,8 +12,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // cpp_pca_pgnnls_subspace_batch
-Rcpp::List cpp_pca_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const double var_thresh, const bool sum_to_one, const bool group_masks, const int min_probes, const double tol, const int max_iter, const int max_components);
-RcppExport SEXP _EpiDeconv_cpp_pca_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP var_threshSEXP, SEXP sum_to_oneSEXP, SEXP group_masksSEXP, SEXP min_probesSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_componentsSEXP) {
+Rcpp::List cpp_pca_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const double var_thresh, const bool sum_to_one, const bool group_masks, const int min_probes, const double tol, const int max_iter, const int max_components, const bool adaptive_dispatch);
+RcppExport SEXP _EpiDeconv_cpp_pca_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP var_threshSEXP, SEXP sum_to_oneSEXP, SEXP group_masksSEXP, SEXP min_probesSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_componentsSEXP, SEXP adaptive_dispatchSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -26,7 +26,27 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
     Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
     Rcpp::traits::input_parameter< const int >::type max_components(max_componentsSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_pca_pgnnls_subspace_batch(A, B, var_thresh, sum_to_one, group_masks, min_probes, tol, max_iter, max_components));
+    Rcpp::traits::input_parameter< const bool >::type adaptive_dispatch(adaptive_dispatchSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pca_pgnnls_subspace_batch(A, B, var_thresh, sum_to_one, group_masks, min_probes, tol, max_iter, max_components, adaptive_dispatch));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_pca_pgnnls_weighted_subspace_batch
+Rcpp::List cpp_pca_pgnnls_weighted_subspace_batch(const arma::mat& A, const arma::mat& B, const arma::mat& W, const double var_thresh, const bool sum_to_one, const int min_probes, const double tol, const int max_iter, const int max_components);
+RcppExport SEXP _EpiDeconv_cpp_pca_pgnnls_weighted_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP WSEXP, SEXP var_threshSEXP, SEXP sum_to_oneSEXP, SEXP min_probesSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP max_componentsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const double >::type var_thresh(var_threshSEXP);
+    Rcpp::traits::input_parameter< const bool >::type sum_to_one(sum_to_oneSEXP);
+    Rcpp::traits::input_parameter< const int >::type min_probes(min_probesSEXP);
+    Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_components(max_componentsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pca_pgnnls_weighted_subspace_batch(A, B, W, var_thresh, sum_to_one, min_probes, tol, max_iter, max_components));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -46,8 +66,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_pgnnls_subspace_batch
-Rcpp::List cpp_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const int total_ref_probes, const int min_probes, const double min_retention, const bool sum_to_one, const double tol, const int max_iter, const bool group_masks);
-RcppExport SEXP _EpiDeconv_cpp_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP group_masksSEXP) {
+Rcpp::List cpp_pgnnls_subspace_batch(const arma::mat& A, const arma::mat& B, const int total_ref_probes, const int min_probes, const double min_retention, const bool sum_to_one, const double tol, const int max_iter, const bool group_masks, const bool adaptive_dispatch);
+RcppExport SEXP _EpiDeconv_cpp_pgnnls_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP, SEXP group_masksSEXP, SEXP adaptive_dispatchSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -60,7 +80,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
     Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
     Rcpp::traits::input_parameter< const bool >::type group_masks(group_masksSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_pgnnls_subspace_batch(A, B, total_ref_probes, min_probes, min_retention, sum_to_one, tol, max_iter, group_masks));
+    Rcpp::traits::input_parameter< const bool >::type adaptive_dispatch(adaptive_dispatchSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pgnnls_subspace_batch(A, B, total_ref_probes, min_probes, min_retention, sum_to_one, tol, max_iter, group_masks, adaptive_dispatch));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -77,12 +98,62 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_pgnnls_weighted_subspace_batch
+Rcpp::List cpp_pgnnls_weighted_subspace_batch(const arma::mat& A, const arma::mat& B, const arma::mat& W, const int total_ref_probes, const int min_probes, const double min_retention, const bool sum_to_one, const double tol, const int max_iter);
+RcppExport SEXP _EpiDeconv_cpp_pgnnls_weighted_subspace_batch(SEXP ASEXP, SEXP BSEXP, SEXP WSEXP, SEXP total_ref_probesSEXP, SEXP min_probesSEXP, SEXP min_retentionSEXP, SEXP sum_to_oneSEXP, SEXP tolSEXP, SEXP max_iterSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const int >::type total_ref_probes(total_ref_probesSEXP);
+    Rcpp::traits::input_parameter< const int >::type min_probes(min_probesSEXP);
+    Rcpp::traits::input_parameter< const double >::type min_retention(min_retentionSEXP);
+    Rcpp::traits::input_parameter< const bool >::type sum_to_one(sum_to_oneSEXP);
+    Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_iter(max_iterSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_pgnnls_weighted_subspace_batch(A, B, W, total_ref_probes, min_probes, min_retention, sum_to_one, tol, max_iter));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_weighted_subspace_identifiability
+Rcpp::List cpp_weighted_subspace_identifiability(const arma::mat& A, const arma::mat& B, const arma::mat& W, const double ref_weight, const double ridge);
+RcppExport SEXP _EpiDeconv_cpp_weighted_subspace_identifiability(SEXP ASEXP, SEXP BSEXP, SEXP WSEXP, SEXP ref_weightSEXP, SEXP ridgeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type W(WSEXP);
+    Rcpp::traits::input_parameter< const double >::type ref_weight(ref_weightSEXP);
+    Rcpp::traits::input_parameter< const double >::type ridge(ridgeSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_weighted_subspace_identifiability(A, B, W, ref_weight, ridge));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_read_wgbstools_beta_subset
+Rcpp::List cpp_read_wgbstools_beta_subset(const Rcpp::CharacterVector& paths, const Rcpp::IntegerVector& cpg_indices_1based);
+RcppExport SEXP _EpiDeconv_cpp_read_wgbstools_beta_subset(SEXP pathsSEXP, SEXP cpg_indices_1basedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::CharacterVector& >::type paths(pathsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type cpg_indices_1based(cpg_indices_1basedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_read_wgbstools_beta_subset(paths, cpg_indices_1based));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_EpiDeconv_cpp_pca_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pca_pgnnls_subspace_batch, 9},
+    {"_EpiDeconv_cpp_pca_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pca_pgnnls_subspace_batch, 10},
+    {"_EpiDeconv_cpp_pca_pgnnls_weighted_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pca_pgnnls_weighted_subspace_batch, 9},
     {"_EpiDeconv_cpp_pgnnls_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_batch, 5},
-    {"_EpiDeconv_cpp_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_subspace_batch, 9},
+    {"_EpiDeconv_cpp_pgnnls_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_subspace_batch, 10},
     {"_EpiDeconv_cpp_subspace_identifiability", (DL_FUNC) &_EpiDeconv_cpp_subspace_identifiability, 3},
+    {"_EpiDeconv_cpp_pgnnls_weighted_subspace_batch", (DL_FUNC) &_EpiDeconv_cpp_pgnnls_weighted_subspace_batch, 9},
+    {"_EpiDeconv_cpp_weighted_subspace_identifiability", (DL_FUNC) &_EpiDeconv_cpp_weighted_subspace_identifiability, 5},
+    {"_EpiDeconv_cpp_read_wgbstools_beta_subset", (DL_FUNC) &_EpiDeconv_cpp_read_wgbstools_beta_subset, 2},
     {NULL, NULL, 0}
 };
 

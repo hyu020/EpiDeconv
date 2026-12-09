@@ -171,14 +171,14 @@ select_best_configuration <- function(
   if (!is.finite(max_oor_reject_fraction) || max_oor_reject_fraction < 0 || max_oor_reject_fraction > 1)
     stop("max_oor_reject_fraction must lie in [0, 1].", call. = FALSE)
   all_results <- list()
-  audit_rows <- vector("list", nrow(config_table))
+  candidate_rows <- vector("list", nrow(config_table))
 
   for (i in seq_len(nrow(config_table))) {
     row <- config_table[i, , drop = FALSE]
     cid <- row$config_id[[1L]]
     ref <- references[[row$reference_key[[1L]]]] %||% references[[row$reference_id[[1L]]]]
     if (!isTRUE(row$pre_gate_pass[[1L]])) {
-      audit_rows[[i]] <- data.frame(
+      candidate_rows[[i]] <- data.frame(
         config_id = cid, reference_id = row$reference_id, method = row$method,
         success = FALSE, eligible = FALSE, benchmark_error = row$benchmark_error,
         probe_retention = row$probe_retention, median_fir = row$median_fir,
@@ -200,7 +200,7 @@ select_best_configuration <- function(
     all_results[[cid]] <- fit
 
     if (!inherits(fit, "MethDeconvResult")) {
-      audit_rows[[i]] <- data.frame(
+      candidate_rows[[i]] <- data.frame(
         config_id = cid, reference_id = row$reference_id, method = row$method,
         success = FALSE, eligible = FALSE, benchmark_error = row$benchmark_error,
         probe_retention = row$probe_retention, median_fir = row$median_fir,
@@ -246,7 +246,7 @@ select_best_configuration <- function(
       "excessive_subspace_cii_inflation"
     } else "calibrated_oor_tissue_mismatch_abstention"
 
-    audit_rows[[i]] <- data.frame(
+    candidate_rows[[i]] <- data.frame(
       config_id = cid, reference_id = row$reference_id, method = row$method,
       success = TRUE, eligible = elig, benchmark_error = row$benchmark_error,
       probe_retention = ret_val, median_fir = row$median_fir,
@@ -258,7 +258,7 @@ select_best_configuration <- function(
     )
   }
 
-  ranking <- do.call(rbind, audit_rows)
+  ranking <- do.call(rbind, candidate_rows)
   ranking$near_tie <- FALSE
   dev_ok <- ranking$eligible & is.finite(ranking$benchmark_error)
   if (any(dev_ok)) {

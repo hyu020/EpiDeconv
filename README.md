@@ -1,14 +1,17 @@
 # EpiDeconv
 
 EpiDeconv estimates cell-type composition from Illumina 450K, EPICv1, and
-EPICv2 DNA methylation microarrays. It combines compiled C++17 observed-probe
-subspace optimization, subspace Fisher information and empirical reference
-mismatch diagnostics, platform-matched configuration selection and admissible
-ensembling, strict end-to-end sample-invariant frozen deployment,
-participant-clustered conformal intervals, and tumour ploidy stoichiometry in a
-unified R/C++17 framework.
+EPICv2 DNA methylation microarrays as well as count-level bisulfite or enzymatic
+sequencing methylomes (WGBS, RRBS, targeted capture, and cfDNA). It combines
+compiled C++17 precision-weighted observed-subspace optimization, binary and
+read-weighted subspace Fisher information (`CII`) and dispersion-stabilized
+reference mismatch (`s_OOR`) diagnostics, orthogonal cross-platform
+probe-residual calibration, platform-matched configuration selection and
+admissible ensembling, strict end-to-end sample-invariant frozen deployment,
+participant-clustered conformal intervals, and tumour ploidy stoichiometry with
+WES-free sensitivity bounds in a zero-Python-dependency R/C++17 framework.
 
-Version **1.2.0** implements the complete methodology described in the
+Version **2.0.0** implements the complete methodology described in the
 accompanying study. There are 18 supported independent backends, including
 optional third-party and companion adapters; the subset runnable in a local R
 session depends on installed optional packages and reference resources. Use
@@ -19,13 +22,13 @@ backends, aliases, literature entries, and locally runnable methods.
 
 ```r
 install.packages("remotes")
-remotes::install_github("hyu020/EpiDeconv", ref = "v1.2.0")
+remotes::install_github("hyu020/EpiDeconv", ref = "v2.0.0")
 ```
 
 Or install from the versioned source archive:
 
 ```r
-install.packages("EpiDeconv_1.2.0.tar.gz", repos = NULL, type = "source")
+install.packages("EpiDeconv_2.0.0.tar.gz", repos = NULL, type = "source")
 ```
 
 R >= 4.3.0 and a C++17 compiler toolchain are required (on Windows, install the
@@ -104,9 +107,20 @@ if (!selection$abstained) {
   `calibrate_intervals_conformal()` calibrates probe-bootstrap intervals. Small
   calibration sets automatically abstain to `[0, 1]` when the finite-sample rank
   exceeds available units.
-- `adjust_purity_for_ploidy()` applies the exact zero-parameter biophysical
-  DNA-mass stoichiometry conversion between diploid-referenced cell-count purity
-  and DNA methylation fraction under tumour aneuploidy.
+- `adjust_purity_for_ploidy()`, `adjust_tme_for_ploidy()`, and
+  `ploidy_sensitivity_bounds()` apply exact biophysical DNA-mass stoichiometry
+  conversion between diploid-referenced cell-count proportions and DNA
+  methylation fractions—both with matched tumour ploidy calls and as analytical
+  WES-free sensitivity envelopes across `[2N, 4N]`.
+- `as_meth_seq_input()`, `read_wgbstools_beta()`, and
+  `compute_precision_weights()` extend observed-subspace deconvolution and
+  weighted collinearity diagnostics (`CII^(w)`) directly to low-pass sequencing
+  and clinical cfDNA count matrices `(M, Cov)` without external Python or GPU
+  dependencies.
+- `fit_probe_offset(..., orthogonal = TRUE)` computes column-space-orthogonal
+  cross-platform probe residuals ($A^\top \hat{r}^\perp = 0$) from a frozen
+  baseline batch, preserving machine-precision invariance on complete arrays
+  while eliminating mask-dependent multi-center bias under partial dropout.
 - `impute_single_sample_reference_knn()` provides a single-sample
   reference-correlation baseline, and `evaluate_ewas_missingness_stability()`
   quantifies covariate drift and discovery-status flips (`fdr_gained`,
@@ -123,7 +137,6 @@ if (!selection$abstained) {
 - [Numerical methods and diagnostics](docs/NUMERICAL_METHODS.md)
 - [Reproducibility and package checks](REPRODUCIBILITY.md)
 - [Release history](NEWS.md)
-- [Peer-review access](REVIEWER_ACCESS.md)
 
 ```r
 vignette("getting-started", package = "EpiDeconv")

@@ -2,9 +2,14 @@ citHeader("To cite EpiDeconv in publications, use:")
 
 bibentry(
   bibtype = "Manual",
-  title = "EpiDeconv: Unified Deconvolution for Illumina DNA Methylation Microarrays",
-  author = c(person("Huichuan", "Yu")),
+  title = "EpiDeconv: Unified Observed-Subspace Deconvolution for Incomplete DNA Methylomes",
+  author = c(
+    person("Ziming", "Li"),
+    person("Sirong", "Peng"),
+    person("Fuheng", "Liu"),
+    person("Huichuan", "Yu")
+  ),
   year = "2026",
-  note = "R package version 1.2.0",
+  note = "R package version 2.0.0",
   url = "https://github.com/hyu020/EpiDeconv"
 )

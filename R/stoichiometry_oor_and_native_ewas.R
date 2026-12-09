@@ -28,12 +28,75 @@ adjust_tme_for_ploidy <- function(estimates, tumor_col = "Tumor", tumor_ploidy,
   out
 }
 
-#' Defined technical perturbations for a same-null OOR audit
+#' WES-free tumour microenvironment cell-count sensitivity bounds across ploidy ranges
+#'
+#' When whole-exome sequencing (WES) or ABSOLUTE ploidy estimates are unavailable,
+#' computes exact analytical cell-count proportion bounds (`lower`, `midpoint`,
+#' `upper`, and `width`) for every tumour microenvironment compartment across a
+#' plausible malignant ploidy interval \eqn{[\psi_{\min}, \psi_{\max}]} (for
+#' example `[2, 4]` spanning diploid to whole-genome-doubled carcinomas).
+#' Because the DNA-to-cell stoichiometry map is strictly monotonic in malignant
+#' ploidy (decreasing for the tumour compartment and increasing proportionally
+#' for all diploid host immune and stromal compartments), the interval endpoints
+#' achieve exact worst-case bounds without distributional assumptions.
+#'
+#' @param estimates Numeric sample-by-compartment DNA-mass simplex matrix.
+#' @param tumor_col Name of the malignant compartment (default `"Tumor"`).
+#' @param ploidy_range Numeric length-2 vector `c(psi_min, psi_max)` with
+#'   `0 < psi_min <= psi_max` (default `c(2, 4)`).
+#' @param normal_ploidy Positive normal-compartment ploidy (default `2`).
+#' @return A list with sample-by-compartment matrices `lower`, `midpoint`,
+#'   `upper`, and `width`, plus `ploidy_range` and `normal_ploidy`.
+#' @examples
+#' est <- matrix(c(0.6, 0.25, 0.15, 0.8, 0.12, 0.08), nrow = 2, byrow = TRUE,
+#'               dimnames = list(c("T1", "T2"), c("Tumor", "Tcell", "Macro")))
+#' bnd <- ploidy_sensitivity_bounds(est, tumor_col = "Tumor", ploidy_range = c(2, 4))
+#' bnd$lower
+#' bnd$upper
+#' @export
+ploidy_sensitivity_bounds <- function(estimates,
+                                      tumor_col = "Tumor",
+                                      ploidy_range = c(2, 4),
+                                      normal_ploidy = 2) {
+  M <- as.matrix(estimates)
+  if (!is.numeric(ploidy_range) || length(ploidy_range) != 2L ||
+      any(!is.finite(ploidy_range)) || ploidy_range[[1L]] <= 0 ||
+      ploidy_range[[1L]] > ploidy_range[[2L]]) {
+    stop("ploidy_range must be a finite numeric vector c(psi_min, psi_max) with 0 < psi_min <= psi_max.",
+         call. = FALSE)
+  }
+  n <- nrow(M)
+  p_lo <- adjust_tme_for_ploidy(M, tumor_col = tumor_col,
+                                tumor_ploidy = rep(ploidy_range[[1L]], n),
+                                normal_ploidy = normal_ploidy,
+                                direction = "dna_to_cell")
+  p_hi <- adjust_tme_for_ploidy(M, tumor_col = tumor_col,
+                                tumor_ploidy = rep(ploidy_range[[2L]], n),
+                                normal_ploidy = normal_ploidy,
+                                direction = "dna_to_cell")
+  p_mid <- adjust_tme_for_ploidy(M, tumor_col = tumor_col,
+                                 tumor_ploidy = rep(mean(ploidy_range), n),
+                                 normal_ploidy = normal_ploidy,
+                                 direction = "dna_to_cell")
+  lower_mat <- pmin(p_lo, p_hi)
+  upper_mat <- pmax(p_lo, p_hi)
+  dimnames(lower_mat) <- dimnames(upper_mat) <- dimnames(M)
+  list(
+    lower = lower_mat,
+    midpoint = p_mid,
+    upper = upper_mat,
+    width = upper_mat - lower_mat,
+    ploidy_range = as.numeric(ploidy_range),
+    normal_ploidy = normal_ploidy
+  )
+}
+
+#' Defined technical perturbations for out-of-reference mismatch evaluation
 #' @param B A probe-by-sample beta matrix.
 #' @param mode Observed values, 15 percent stretching/compression, or washout plus offset.
 #' @return A matrix of the same shape with missingness preserved.
 #' @export
-perturb_beta_for_oor_audit <- function(B, mode = c("observed", "stretch_pos15", "compress_neg15", "washout_offset")) {
+perturb_beta_for_oor <- function(B, mode = c("observed", "stretch_pos15", "compress_neg15", "washout_offset")) {
   mode <- match.arg(mode)
   switch(mode, observed = B,
     stretch_pos15 = pmin(pmax(0.5 + 1.15 * (B - 0.5), 0), 1),

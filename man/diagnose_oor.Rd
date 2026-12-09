@@ -4,7 +4,7 @@
 \alias{diagnose_oor}
 \title{Out-of-reference residual projection diagnostics}
 \usage{
-diagnose_oor(input, result, reference, calibration = NULL)
+diagnose_oor(input, result, reference, calibration = NULL, centroid_ridge = 0.05)
 }
 \arguments{
 \item{input}{Methylation input or beta matrix used for fitting.}
@@ -15,6 +15,9 @@ diagnose_oor(input, result, reference, calibration = NULL)
 
 \item{calibration}{Optional numeric OOR scores from compatible in-reference
 samples used to calculate empirical upper-tail probabilities.}
+
+\item{centroid_ridge}{Non-negative fraction of reference vertex dispersion
+added to the centroid distance denominator to stabilize near-centroid scores.}
 }
 \value{
 Per-sample reconstruction and OOR diagnostics.

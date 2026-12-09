@@ -4,7 +4,7 @@
 \alias{simplex_oor_score}
 \title{Variational out-of-reference score on observed simplex subspaces}
 \usage{
-simplex_oor_score(A, B, tol = 1e-10)
+simplex_oor_score(A, B, tol = 1e-10, weights = NULL, centroid_ridge = 0.05)
 }
 \arguments{
 \item{A}{Finite probe-by-cell reference matrix.}
@@ -12,6 +12,12 @@ simplex_oor_score(A, B, tol = 1e-10)
 \item{B}{Probe-by-sample matrix; unavailable probes are excluded per sample.}
 
 \item{tol}{Projected-gradient tolerance.}
+
+\item{weights}{Optional probe-by-sample non-negative observation precision
+weight matrix. \code{NULL} runs the exact unweighted bitmask path.}
+
+\item{centroid_ridge}{Non-negative fraction of reference vertex dispersion
+added to the centroid distance denominator to stabilize near-centroid scores.}
 }
 \value{
 Named sample scores in \verb{[0, 1]}, or NA for an empty observed subspace.

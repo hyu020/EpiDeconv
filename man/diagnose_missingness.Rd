@@ -4,19 +4,34 @@
 \alias{diagnose_missingness}
 \title{Diagnose missing-probe subspace information retention and cell-specific CII}
 \usage{
-diagnose_missingness(input, reference, cii_warn_threshold = 4)
+diagnose_missingness(
+  input,
+  reference,
+  cii_warn_threshold = 4,
+  weights = NULL,
+  ref_weight = NULL
+)
 }
 \arguments{
-\item{input}{A \code{MethArrayInput} or beta matrix.}
+\item{input}{A \code{MethArrayInput}, \code{MethSeqInput}, or beta matrix.}
 
 \item{reference}{A \code{MethReference} object.}
 
 \item{cii_warn_threshold}{Threshold on \code{max_cii} (default \code{4.0}, corresponding
 to 2x asymptotic linear-model standard-error inflation) triggering a sample warning flag.}
+
+\item{weights}{Optional feature-by-sample non-negative observation precision
+weight matrix. Automatically extracted when \code{input} is a non-binary
+\code{MethSeqInput} object; \code{NULL} runs the exact binary bitmask path.}
+
+\item{ref_weight}{Optional positive scalar nominal reference precision weight
+used to normalize \eqn{\mathrm{CII}_{jc}^{(w)}} (defaults to \code{input$ref_weight}
+when available, or \code{1.0}).}
 }
 \value{
 A \code{MethMissingnessDiagnostics} list containing \code{sample_summary} (\code{data.frame}),
-\code{cii_matrix} (cell-by-sample matrix), and \code{warnings} (character vector).
+\code{cii_matrix} (cell-by-sample matrix), \code{cii_shape_matrix} (depth-normalized
+shape-only CII matrix), and \code{warnings} (character vector).
 }
 \description{
 Computes closed-form Subspace Fisher Information Retention (\code{fir}), Trace

@@ -180,3 +180,40 @@ test_that("offline Houseman reference objects resolve in a local environment", {
   expect_identical(dim(f$estimates), c(2L, 2L))
   expect_equal(unname(colSums(f$estimates)), c(1, 1))
 })
+
+
+test_that("adaptive C++17 subspace dispatch switches at |G| <= 0.5 N and preserves bitwise parity", {
+  set.seed(130)
+  p <- 120L; n <- 40L
+  A <- matrix(runif(p * 4L, 0.05, 0.95), p, 4L,
+    dimnames = list(paste0("cg", seq_len(p)), c("B", "CD4", "CD8", "Mono")))
+  ref <- create_reference(A, "multi_gen", "adult blood")
+  W <- matrix(rexp(4L * n), 4L, n,
+    dimnames = list(colnames(A), paste0("S", seq_len(n))))
+  W <- sweep(W, 2L, colSums(W), "/")
+  B_low <- A %*% W
+  # Simulate 3-platform recurrence (450K, EPICv1, EPICv2 -> |G| = 3 <= 0.5 * 40)
+  B_low[1:15, 1:14] <- NA_real_
+  B_low[16:30, 15:28] <- NA_real_
+
+  B_high <- A %*% W
+  # Simulate high-entropy per-sample QC masks (|G| = 40 > 0.5 * 40)
+  for (j in seq_len(n)) B_high[sample.int(p, 8L), j] <- NA_real_
+
+  for (m in c("pgnnls", "pca_pgnnls")) {
+    f_ad_low <- deconvolve(B_low, ref, method = m, mask_dispatch = "adaptive")
+    f_gr_low <- deconvolve(B_low, ref, method = m, mask_dispatch = "grouped")
+    f_ug_low <- deconvolve(B_low, ref, method = m, mask_dispatch = "ungrouped")
+    expect_identical(f_ad_low$mask_dispatch, "grouped")
+    expect_equal(f_ad_low$unique_mask_groups, 3L)
+    expect_equal(max(abs(f_ad_low$estimates - f_gr_low$estimates)), 0)
+    expect_equal(max(abs(f_ad_low$estimates - f_ug_low$estimates)), 0)
+
+    f_ad_hi <- deconvolve(B_high, ref, method = m, mask_dispatch = "adaptive")
+    f_gr_hi <- deconvolve(B_high, ref, method = m, mask_dispatch = "grouped")
+    f_ug_hi <- deconvolve(B_high, ref, method = m, mask_dispatch = "ungrouped")
+    expect_identical(f_ad_hi$mask_dispatch, "ungrouped")
+    expect_equal(max(abs(f_ad_hi$estimates - f_gr_hi$estimates)), 0)
+    expect_equal(max(abs(f_ad_hi$estimates - f_ug_hi$estimates)), 0)
+  }
+})

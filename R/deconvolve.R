@@ -15,8 +15,15 @@
 #' @param na_action Missing-probe policy: solve exact sample subspaces,
 #'   use the cohort-complete intersection, or fail explicitly. Applies to the ten
 #'   common-input solvers; specialised adapters retain their upstream input contracts.
+#' @param probe_offset Optional named numeric vector of frozen per-probe
+#'   cross-platform residual offsets from [fit_probe_offset()]. Subtracted
+#'   without `[0, 1]` clipping on each specimen's observed probe subspace.
+#' @param weights Optional feature-by-sample non-negative observation precision
+#'   weight matrix. Automatically extracted when `input` is a non-binary
+#'   `MethSeqInput` object; `NULL` executes the exact binary bitmask path.
 #' @param ... Solver arguments, including `variance_explained` (default `0.99`)
-#'   and `max_components` for `pca_pgnnls`, or `group_masks` for `pgnnls`.
+#'   and `max_components` for `pca_pgnnls`, `mask_dispatch` (`"adaptive"`,
+#'   `"grouped"`, or `"ungrouped"`), or `group_masks` for `pgnnls`/`pca_pgnnls`.
 #' @return A `MethDeconvResult` (or `MethLatentCompositionResult` for `refactor`).
 #' @examples
 #' reference_file <- system.file("extdata", "example_reference.tsv",
@@ -42,7 +49,8 @@ deconvolve <- function(input, reference = NULL,
                        sum_to_one = TRUE, min_probes = 50L, min_retention = 0.5,
                        engine = c("auto", "R", "cpp"),
                        coefficient_policy = c("auto", "raw", "truncate", "simplex"),
-                       na_action = c("sample_subspace", "cohort_complete", "fail"), ...) {
+                       na_action = c("sample_subspace", "cohort_complete", "fail"),
+                       probe_offset = NULL, weights = NULL, ...) {
   method <- match.arg(method)
   engine <- match.arg(engine)
   coefficient_policy <- match.arg(coefficient_policy)
@@ -52,6 +60,9 @@ deconvolve <- function(input, reference = NULL,
   if (length(reserved)) {
     stop("Do not pass reserved arguments through ...: ", paste(reserved, collapse = ", "),
          call. = FALSE)
+  }
+  if (!is.null(probe_offset) && method %in% c("hmd", "hitimed", "hibed", "methylresolver", "episcore", "methylcc", "refactor")) {
+    stop("probe_offset applies to MethReference subspace solvers.", call. = FALSE)
   }
   if (method == "hmd") {
     if (!coefficient_policy %in% c("auto", "raw")) {
@@ -103,10 +114,20 @@ deconvolve <- function(input, reference = NULL,
       input, reference, epi_method = epi_method, method_id = method,
       min_probes = min_probes, min_retention = min_retention,
       sum_to_one = sum_to_one, coefficient_policy = coefficient_policy,
-      na_action = na_action, ...
+      na_action = na_action, probe_offset = probe_offset, ...
     ))
   }
+  raw_input <- input
   if (!inherits(input, "MethArrayInput")) input <- read_methylation(input)
+  use_weighted <- FALSE
+  if (!is.null(weights)) {
+    use_weighted <- TRUE
+  } else if (inherits(raw_input, "MethSeqInput") && !is.null(raw_input$weights) &&
+             !identical(raw_input$weight_mode, "binary")) {
+    weights <- raw_input$weights
+    use_weighted <- TRUE
+  }
+
   compatibility <- check_compatibility(input, reference, min_probes, min_retention)
   if (!compatibility$compatible) {
     stop("Input/reference incompatibility: ", paste(compatibility$reasons, collapse = ", "), call. = FALSE)
@@ -119,6 +140,32 @@ deconvolve <- function(input, reference = NULL,
   B <- B[keep, , drop = FALSE]
   if (nrow(A) < min_probes) stop("Too few complete reference probes after filtering.", call. = FALSE)
 
+  W_aligned <- NULL
+  if (use_weighted) {
+    W_in <- as.matrix(weights)
+    storage.mode(W_in) <- "double"
+    if (is.null(rownames(W_in)) && nrow(W_in) == nrow(input$beta)) rownames(W_in) <- rownames(input$beta)
+    if (is.null(colnames(W_in)) && ncol(W_in) == ncol(input$beta)) colnames(W_in) <- colnames(input$beta)
+    if (is.null(rownames(W_in)) || is.null(colnames(W_in)) ||
+        !all(rownames(A) %in% rownames(W_in)) || !all(colnames(B) %in% colnames(W_in))) {
+      stop("weights must cover all aligned reference probes and sample columns.", call. = FALSE)
+    }
+    W_aligned <- W_in[rownames(A), colnames(B), drop = FALSE]
+    if (any(is.infinite(W_aligned)) || any(W_aligned[!is.na(W_aligned)] < 0)) {
+      stop("Observation weights must be finite and non-negative.", call. = FALSE)
+    }
+    if (any(is.finite(B) & is.na(W_aligned))) {
+      stop("Observation weights must not be NA on finite beta observations.", call. = FALSE)
+    }
+    W_aligned[is.na(W_aligned)] <- 0.0
+    B[W_aligned <= 0] <- NA_real_
+  }
+
+  off_vec <- .validate_probe_offset(probe_offset, rownames(A))
+  if (!is.null(off_vec)) {
+    B <- sweep(B, 1L, off_vec, "-")
+  }
+
   if (any(!is.finite(B)) && na_action == "fail") {
     stop("Missing values detected under na_action = 'fail'.", call. = FALSE)
   }
@@ -126,6 +173,7 @@ deconvolve <- function(input, reference = NULL,
     complete <- rowSums(is.finite(B)) == ncol(B)
     A <- A[complete, , drop = FALSE]
     B <- B[complete, , drop = FALSE]
+    if (use_weighted) W_aligned <- W_aligned[complete, , drop = FALSE]
     if (nrow(A) < min_probes || nrow(A) / nrow(reference$matrix) < min_retention) {
       stop("Cohort-wide complete-case filtering dropped too many reference probes.", call. = FALSE)
     }
@@ -135,30 +183,57 @@ deconvolve <- function(input, reference = NULL,
   residual <- stats::setNames(rep(NA_real_, ncol(B)), colnames(B))
   convergence <- vector("list", ncol(B))
   pca_metrics <- vector("list", ncol(B))
-  groups <- .group_samples_by_missingness(B)
   start <- proc.time()[[3L]]
   use_pca_cpp <- method == "pca_pgnnls" && engine != "R" &&
-    exists("cpp_pca_pgnnls_subspace_batch", mode = "function")
+    exists(if (use_weighted) "cpp_pca_pgnnls_weighted_subspace_batch" else "cpp_pca_pgnnls_subspace_batch",
+           mode = "function")
   use_cpp <- method == "pgnnls" && engine != "R" &&
-    exists("cpp_pgnnls_subspace_batch", mode = "function")
+    exists(if (use_weighted) "cpp_pgnnls_weighted_subspace_batch" else "cpp_pgnnls_subspace_batch",
+           mode = "function")
   if (engine == "cpp" && !method %in% c("pgnnls", "pca_pgnnls")) {
     stop("The C++ engine supports pgnnls and pca_pgnnls.", call. = FALSE)
   }
   if (engine == "cpp" && method == "pgnnls" && !use_cpp) {
     stop("The C++ engine is unavailable.", call. = FALSE)
   }
+  # Determine adaptive vs explicit mask dispatch for C++17 engines
+  req_dispatch <- dots$mask_dispatch
+  if (!is.null(req_dispatch)) {
+    req_dispatch <- match.arg(req_dispatch, c("adaptive", "grouped", "ungrouped"))
+  } else if (!is.null(dots$group_masks)) {
+    req_dispatch <- if (isFALSE(dots$group_masks)) "ungrouped" else "grouped"
+  } else {
+    req_dispatch <- "adaptive"
+  }
+  cpp_group_flag <- req_dispatch != "ungrouped"
+  cpp_adapt_flag <- req_dispatch == "adaptive"
+  unique_groups_out <- NA_integer_
+  dispatch_mode_used <- if (use_weighted) "R_weighted" else "R_grouped"
+
   if (use_pca_cpp) {
     if (!is.null(dots$max_components) && (length(dots$max_components) != 1L ||
         !is.finite(dots$max_components) || dots$max_components < 1 ||
         dots$max_components != as.integer(dots$max_components)))
       stop("max_components must be a positive integer.", call. = FALSE)
-    fit_cpp <- cpp_pca_pgnnls_subspace_batch(A, B,
-      var_thresh = dots$variance_explained %||% 0.99, sum_to_one = sum_to_one,
-      group_masks = !isFALSE(dots$group_masks),
-      min_probes = max(min_probes, ceiling(min_retention * nrow(reference$matrix))),
-      tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
-      max_components = dots$max_components %||% 0L)
+    min_p_eff <- max(min_probes, ceiling(min_retention * nrow(reference$matrix)))
+    if (use_weighted) {
+      fit_cpp <- cpp_pca_pgnnls_weighted_subspace_batch(A, B, W_aligned,
+        var_thresh = dots$variance_explained %||% 0.99, sum_to_one = sum_to_one,
+        min_probes = min_p_eff,
+        tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+        max_components = dots$max_components %||% 0L)
+    } else {
+      fit_cpp <- cpp_pca_pgnnls_subspace_batch(A, B,
+        var_thresh = dots$variance_explained %||% 0.99, sum_to_one = sum_to_one,
+        group_masks = cpp_group_flag,
+        min_probes = min_p_eff,
+        tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+        max_components = dots$max_components %||% 0L,
+        adaptive_dispatch = cpp_adapt_flag)
+    }
     estimates[,] <- t(fit_cpp$estimates); residual[] <- fit_cpp$full_rmse
+    unique_groups_out <- as.integer(fit_cpp$n_unique_groups)
+    dispatch_mode_used <- as.character(fit_cpp$dispatch_mode %||% req_dispatch)
     for (j in seq_len(ncol(B))) {
       convergence[[j]] <- list(converged = as.logical(fit_cpp$converged[[j]]),
         iterations = fit_cpp$iterations[[j]], engine = "cpp",
@@ -167,19 +242,72 @@ deconvolve <- function(input, reference = NULL,
         subspace_rmse = fit_cpp$subspace_rmse[[j]], orthogonal_rmse = fit_cpp$orthogonal_rmse[[j]])
     }
   } else if (use_cpp) {
-    fit_cpp <- cpp_pgnnls_subspace_batch(
-      A, B, nrow(reference$matrix), min_probes, min_retention, sum_to_one,
-      tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
-      group_masks = !isFALSE(dots$group_masks))
+    if (use_weighted) {
+      fit_cpp <- cpp_pgnnls_weighted_subspace_batch(
+        A, B, W_aligned, nrow(reference$matrix), min_probes, min_retention, sum_to_one,
+        tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L)
+    } else {
+      fit_cpp <- cpp_pgnnls_subspace_batch(
+        A, B, nrow(reference$matrix), min_probes, min_retention, sum_to_one,
+        tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+        group_masks = cpp_group_flag,
+        adaptive_dispatch = cpp_adapt_flag)
+    }
     estimates[,] <- fit_cpp$estimates
     residual[] <- fit_cpp$residual_rmse
+    unique_groups_out <- as.integer(fit_cpp$unique_mask_groups)
+    dispatch_mode_used <- as.character(fit_cpp$dispatch_mode %||% req_dispatch)
     for (j in seq_len(ncol(B))) {
       convergence[[j]] <- list(converged = isTRUE(fit_cpp$converged[[j]]),
         iterations = fit_cpp$iterations[[j]], engine = "cpp",
         projected_gradient = fit_cpp$projected_gradient[[j]],
         reason = fit_cpp$status[[j]])
     }
+  } else if (use_weighted) {
+    unique_groups_out <- ncol(B)
+    for (j in seq_len(ncol(B))) {
+      idx <- which(is.finite(B[, j]) & is.finite(W_aligned[, j]) & (W_aligned[, j] > 0))
+      if (length(idx) < min_probes || length(idx) / nrow(reference$matrix) < min_retention) {
+        convergence[[j]] <- list(converged = FALSE, iterations = 0L, engine = "R",
+                                 reason = "insufficient_sample_probe_retention")
+        next
+      }
+      wj <- W_aligned[idx, j]
+      sj <- sqrt(wj / mean(wj))
+      Ag_w <- A[idx, , drop = FALSE] * sj
+      bj_w <- B[idx, j] * sj
+      if (method == "pca_pgnnls") {
+        fit <- .solve_pca_pgnnls_block(Ag_w, matrix(bj_w, ncol = 1L, dimnames = list(rownames(Ag_w), colnames(B)[j])),
+          variance_explained = dots$variance_explained %||% 0.99,
+          max_components = dots$max_components, sum_to_one = sum_to_one,
+          tol = dots$tol %||% 1e-8, max_iter = dots$max_iter %||% 5000L,
+          engine = "R")
+        estimates[, j] <- fit$estimates[, 1L]
+        residual[[j]] <- fit$full_rmse[[1L]]
+        convergence[[j]] <- list(converged = fit$converged[[1L]],
+          iterations = fit$iterations[[1L]], engine = fit$engine,
+          projected_gradient = fit$projected_gradient[[1L]])
+        pca_metrics[[j]] <- c(rank_used = fit$rank_used,
+          subspace_rmse = fit$subspace_rmse[[1L]], orthogonal_rmse = fit$orthogonal_rmse[[1L]])
+      } else {
+        x <- switch(method,
+          pgnnls = .solve_pgnnls(Ag_w, bj_w, sum_to_one = sum_to_one, ...),
+          ols = .solve_ols(Ag_w, bj_w, sum_to_one = sum_to_one),
+          ridge = .solve_ridge(Ag_w, bj_w, sum_to_one = sum_to_one, ...),
+          bvls = .solve_bvls(Ag_w, bj_w, sum_to_one = sum_to_one, ...),
+          lasso = .solve_glmnet(Ag_w, bj_w, alpha = 1, sum_to_one = sum_to_one, ...),
+          elastic_net = .solve_glmnet(Ag_w, bj_w, alpha = 0.5, sum_to_one = sum_to_one, ...))
+        estimates[, j] <- x
+        residual[[j]] <- sqrt(mean((bj_w - as.vector(Ag_w %*% x))^2))
+        convergence[[j]] <- list(converged = all(is.finite(x)) &&
+          (isTRUE(attr(x, "converged")) || !method %in% c("pgnnls", "bvls", "lasso", "elastic_net")),
+          iterations = attr(x, "iterations") %||% NA_integer_, engine = "R",
+          projected_gradient = attr(x, "projected_gradient") %||% NA_real_)
+      }
+    }
   } else {
+    groups <- .group_samples_by_missingness(B)
+    unique_groups_out <- length(groups)
     for (grp in groups) {
       idx <- grp$probe_indices
       cols <- grp$sample_indices
@@ -240,13 +368,27 @@ deconvolve <- function(input, reference = NULL,
     for (j in seq_len(ncol(B))) {
       ok <- is.finite(B[, j])
       if (all(is.finite(estimates[, j])) && any(ok)) {
-        residual[[j]] <- sqrt(mean((B[ok, j] - as.vector(A[ok, , drop = FALSE] %*%
-                                                          estimates[, j]))^2))
+        dif_j <- B[ok, j] - as.vector(A[ok, , drop = FALSE] %*% estimates[, j])
+        if (use_weighted) {
+          wj <- W_aligned[ok, j]
+          uj <- wj / mean(wj)
+          residual[[j]] <- sqrt(mean(uj * (dif_j^2)))
+        } else {
+          residual[[j]] <- sqrt(mean(dif_j^2))
+        }
       }
     }
   }
   runtime <- proc.time()[[3L]] - start
   names(convergence) <- colnames(B)
+  miss_diag <- diagnose_missingness(
+    raw_input, reference,
+    weights = if (use_weighted) W_aligned else NULL,
+    ref_weight = if (inherits(raw_input, "MethSeqInput")) raw_input$ref_weight else NULL
+  )
+  if (!use_weighted && (use_cpp || use_pca_cpp) && isTRUE(cpp_adapt_flag) && !is.null(miss_diag$unique_mask_groups)) {
+    unique_groups_out <- as.integer(miss_diag$unique_mask_groups)
+  }
   result <- structure(list(
     estimates = estimates,
     raw_estimates = raw_estimates,
@@ -256,8 +398,9 @@ deconvolve <- function(input, reference = NULL,
     common_probes = rownames(A),
     probe_retention = nrow(A) / nrow(reference$matrix),
     sample_probe_retention = colSums(is.finite(B)) / nrow(reference$matrix),
-    na_action = na_action, unique_mask_groups = length(groups),
-    missingness_diagnostics = diagnose_missingness(input, reference),
+    na_action = na_action, unique_mask_groups = unique_groups_out,
+    mask_dispatch = dispatch_mode_used,
+    missingness_diagnostics = miss_diag,
     pca_diagnostics = if (method == "pca_pgnnls") pca_metrics else NULL,
     residual_rmse = residual,
     convergence = convergence,
